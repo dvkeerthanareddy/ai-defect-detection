@@ -39,3 +39,6 @@ reports/yolo_runs/
 .vscode/
 .idea/
 *.swp
+
+# Claude Code local tooling
+.claude/

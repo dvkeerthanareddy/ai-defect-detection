@@ -249,6 +249,21 @@ class DefectInspector:
             result.defect_area_fraction, len(result.detections)
         )
 
+        # Severity is derived from boxes, so a confidently-classified surface with
+        # no boxes would otherwise read "severity: none" right next to a FAIL
+        # verdict. That is a real case, not a bug — the detector is weakest on
+        # whole-surface texture defects like crazing where there is no tight box —
+        # so name it instead of implying the surface is clean.
+        confident_classification = (
+            result.confidence is not None and result.confidence >= min_confidence
+        )
+        if not result.detections and confident_classification:
+            result.severity = "unlocalised"
+            result.notes.append(
+                "Classified as a defect but no region was localised — typical of "
+                "whole-surface texture defects. Severity needs a human estimate."
+            )
+
         # Verdict policy: every NEU-DET class is a defect type, so a confident
         # classification means the surface is defective. REVIEW is reserved for
         # the genuinely ambiguous cases rather than being a silent default.
@@ -287,10 +302,18 @@ def draw_detections(
         caption = f"{detection.label} {detection.confidence:.2f}"
         text_box = draw.textbbox((0, 0), caption, font=font)
         text_w, text_h = text_box[2] - text_box[0], text_box[3] - text_box[1]
-        # Keep the label inside the frame when the box sits at the top edge.
-        label_y = max(0.0, y1 - text_h - 4)
-        draw.rectangle([x1, label_y, x1 + text_w + 6, label_y + text_h + 4], fill=colour)
-        draw.text((x1 + 3, label_y + 2), caption, fill=(255, 255, 255), font=font)
+
+        # Keep the label fully inside the frame: shift left when the box sits
+        # near the right edge, and drop below the box when it touches the top.
+        label_x = min(max(0.0, x1), max(0.0, annotated.width - text_w - 6))
+        label_y = y1 - text_h - 4
+        if label_y < 0:
+            label_y = min(y2 + 2, annotated.height - text_h - 4)
+
+        draw.rectangle(
+            [label_x, label_y, label_x + text_w + 6, label_y + text_h + 4], fill=colour
+        )
+        draw.text((label_x + 3, label_y + 2), caption, fill=(255, 255, 255), font=font)
 
     return annotated
 
