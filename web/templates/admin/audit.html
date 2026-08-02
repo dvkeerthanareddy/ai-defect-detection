@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>Audit log</h1>
+      <p class="muted">
+        Append-only record of sign-ins, inspections, verdict reviews and account
+        changes. Rows are never edited or removed by the application.
+      </p>
+    </div>
+  </div>
+
+  <form method="get" action="/admin/audit" class="filter-bar">
+    <div class="field">
+      <label for="action">Action</label>
+      <select id="action" name="action" onchange="this.form.submit()">
+        <option value="">All actions</option>
+        {% for value in actions %}
+          <option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>
+            {{ value }}
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <a href="/admin/audit" class="btn btn--secondary">Reset</a>
+  </form>
+
+  <div class="card card--flush">
+    {% if entries %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th>
+              <th>Detail</th><th>IP</th></tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+          <tr>
+            <td class="muted small nowrap" title="{{ entry.timestamp | datetime('%Y-%m-%d %H:%M:%S UTC') }}">
+              {{ entry.timestamp | time_ago }}
+            </td>
+            <td>
+              {% if entry.user %}
+                {{ entry.user.username }}
+                <div class="muted small">{{ entry.user.role.label }}</div>
+              {% else %}
+                <span class="muted">{{ entry.username or 'anonymous' }}</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if entry.action in ['login_failed', 'verdict_overturned', 'user_deactivated'] %}
+                <span class="badge badge--warn">{{ entry.action }}</span>
+              {% elif entry.action in ['login', 'verdict_confirmed', 'user_activated'] %}
+                <span class="badge badge--pass">{{ entry.action }}</span>
+              {% else %}
+                <span class="badge badge--neutral">{{ entry.action }}</span>
+              {% endif %}
+            </td>
+            <td class="small">
+              {% if entry.entity_type %}
+                {{ entry.entity_type }}
+                {% if entry.entity_id %}
+                  {% if entry.entity_type == 'inspection' %}
+                    <a href="/inspection/{{ entry.entity_id }}">#{{ entry.entity_id }}</a>
+                  {% else %}
+                    #{{ entry.entity_id }}
+                  {% endif %}
+                {% endif %}
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+            </td>
+            <td class="small muted">{{ entry.detail or '—' }}</td>
+            <td class="mono small">{{ entry.ip_address or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination">
+      {% if page > 1 %}
+        <a class="btn btn--secondary btn--sm"
+           href="/admin/audit?action={{ selected_action }}&page={{ page - 1 }}">← Previous</a>
+      {% endif %}
+      <span class="muted small">Page {{ page }}</span>
+      {% if has_next %}
+        <a class="btn btn--secondary btn--sm"
+           href="/admin/audit?action={{ selected_action }}&page={{ page + 1 }}">Next →</a>
+      {% endif %}
+    </div>
+    {% else %}
+      <div class="empty">
+        <span class="empty__icon">🧾</span>
+        <p>No audit entries match this filter.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

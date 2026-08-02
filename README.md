@@ -3,11 +3,38 @@
 Automated surface-defect inspection for iron and steel production. The system
 replaces manual visual inspection of rolled steel with a computer-vision
 pipeline that **classifies** the defect type, **localises** it with bounding
-boxes, and folds both into an auditable **PASS / FAIL / REVIEW** decision.
+boxes, and folds both into an auditable **PASS / FAIL / REVIEW** decision —
+delivered as a **role-based web platform** with a human reviewer in the loop.
 
 Built on the NEU-DET benchmark (Northeastern University surface defect
 database): 1 800 grayscale images of hot-rolled steel strip across six defect
 categories.
+
+| | |
+|---|---|
+| **Classification** | 98.52% accuracy · 0.9853 macro-F1 (held-out, leak-free split) |
+| **Detection** | 0.756 mAP@50 · 0.419 mAP@50-95 (YOLOv8n) |
+| **Platform** | FastAPI · 3 roles · human review workflow · audit log · CSV export |
+| **Tests** | 43 passing (ML pipeline, access control, integration) |
+
+---
+
+## Two ways to run it
+
+**1. The web platform** — the product: sign-in, role-based access, inspection
+history, QA review, reports.
+
+```bash
+python -m web.seed                      # create schema + demo accounts
+uvicorn web.main:app --reload           # http://127.0.0.1:8000
+```
+
+**2. The Streamlit console** — an internal tool for ML work: model debugging,
+confusion matrices, threshold sweeps. No auth, not the product.
+
+```bash
+streamlit run app/app.py
+```
 
 ---
 
@@ -116,9 +143,68 @@ python -m src.predict --dir data/processed/test/scratches --save-annotated out/
 
 ---
 
-## The Streamlit console
+## The web platform
 
-Four views:
+```bash
+python -m web.seed                      # schema + one account per role
+uvicorn web.main:app --reload
+```
+
+Demo accounts (development only — the login page hides them when
+`APP_ENV=production`):
+
+| Username | Password | Role | Can |
+|---|---|---|---|
+| `operator` | `Operate!2345` | Operator | Run inspections, see **only their own** |
+| `qa.manager` | `Review!2345` | QA Manager | See all, **review/overturn verdicts**, reports |
+| `admin` | `Admin!2345` | Administrator | Everything, plus users and the audit log |
+
+### Modules
+
+| Module | Access | What it does |
+|---|---|---|
+| Public site | anyone | Company home, capabilities, defect catalogue, honest limitations |
+| Dashboard | all roles | KPIs, verdict mix, defect distribution, review queue — scoped by role |
+| Inspection | all roles | Single or batch upload → classify, localise, verdict, severity |
+| History | all roles | Filterable log; Operators see only their own rows |
+| Review | QA Manager+ | Confirm or overturn a verdict, with notes |
+| Reports | QA Manager+ | Reject rate, reviewer agreement, daily trend, per-operator throughput, CSV export |
+| Users | Admin | Create accounts, change roles, disable, reset passwords |
+| Audit log | Admin | Append-only trail of every security-relevant action |
+
+### Security model
+
+- **bcrypt** password hashing (cost 12). An unknown username still runs a hash
+  comparison against a dummy digest, so login timing cannot be used to enumerate
+  accounts.
+- **Signed session cookies** carrying only a user id — never the role. The role is
+  re-read from the database on every request, so a demotion or deactivation takes
+  effect on the next click rather than when the cookie expires.
+- **Authorisation lives on the route**, as a FastAPI dependency — not in the
+  template. Hiding a button is not a permission check, and there is a test that
+  posts the review form directly as an Operator to prove the server refuses it.
+- **Uploads are not on a static mount.** Images are served through a route that
+  repeats the same ownership check as the page, so a guessed filename leaks
+  nothing.
+- Accounts are **disabled, never deleted**, so inspections keep an author and the
+  audit trail stays intact. The last active administrator cannot be demoted or
+  disabled, and no admin can demote themselves.
+
+### One thing worth calling out
+
+Ultralytics monkey-patches `PIL.Image.open` so that **any** failure triggers
+`check_requirements("pi-heif")` — a pip install at runtime. Acceptable in a
+training script; in a web server it means a malformed upload triggers an outbound
+network call and tries to mutate the environment, and the clean
+`UnidentifiedImageError` you want to turn into a 400 arrives as
+`ModuleNotFoundError`. `web/services/inference.py` deliberately calls the
+unpatched opener, and a test pins that behaviour.
+
+---
+
+## The Streamlit console (internal ML tool)
+
+Kept alongside the platform for model work rather than as the product:
 
 - **Inspect** — one surface: verdict banner, class probabilities, boxes drawn on
   the image, per-defect table, inference latency
@@ -149,8 +235,22 @@ src/
   train_detector.py        YOLOv8 fine-tuning
   evaluate.py              metrics, confusion matrix, confident-error analysis
   predict.py               inference + the PASS/FAIL/REVIEW decision layer
-app/app.py                 Streamlit inspection console
-tests/test_pipeline.py     unit tests for split, conversion and decision logic
+web/
+  config.py                settings from the environment, production guard rails
+  models.py                User, Batch, Inspection, AuditLog
+  database.py              engine, session, SQLite pragmas
+  security.py              bcrypt hashing, sessions, RBAC dependencies, audit
+  templating.py            Jinja2 environment, filters, asset fingerprinting
+  main.py                  app factory, middleware, error pages
+  seed.py                  schema + demo accounts
+  routers/                 public, auth, dashboard, inspection, reports, admin
+  services/inference.py    process-wide model wrapper, upload validation
+  templates/ static/       server-rendered pages, hand-written CSS, vanilla JS
+app/app.py                 Streamlit console (internal ML tool)
+tests/
+  test_pipeline.py         split, duplicate clustering, VOC->YOLO, severity
+  test_web_access.py       authentication and the role matrix
+  test_web_inspection.py   real images through the real models over HTTP
 ```
 
 ---
@@ -254,21 +354,21 @@ Trained in **7.3 minutes** on Apple Silicon (MPS) — resnet18, 13 epochs run (b
 
 | Metric | Value |
 |---|---|
-| mAP@50 | **0.6537** |
-| mAP@50-95 | **0.3358** |
-| Precision | 0.5747 |
-| Recall | 0.6083 |
+| mAP@50 | **0.7560** |
+| mAP@50-95 | **0.4189** |
+| Precision | 0.6964 |
+| Recall | 0.6960 |
 
 | Defect class | mAP@50 |
 |---|---|
-| `crazing` | 0.271 |
-| `inclusion` | 0.810 |
-| `patches` | 0.882 |
-| `pitted_surface` | 0.679 |
-| `rolled-in_scale` | 0.487 |
-| `scratches` | 0.793 |
+| `crazing` | 0.394 |
+| `inclusion` | 0.855 |
+| `patches` | 0.923 |
+| `pitted_surface` | 0.772 |
+| `rolled-in_scale` | 0.678 |
+| `scratches` | 0.913 |
 
-Base weights `yolov8n.pt`, 22 epochs at 320px.
+Base weights `yolov8n.pt`, 50 epochs at 320px.
 
 All figures above come from a split verified free of duplicate leakage — see [Finding and fixing a train/test leak](#finding-and-fixing-a-traintest-leak).
 
@@ -303,14 +403,26 @@ Mean softmax confidence on correct predictions: **0.953**; on incorrect ones: **
 ## Tests
 
 ```bash
+pip install -r requirements-dev.txt
 python -m pytest tests/ -v
 ```
 
-20 tests covering the parts where a silent bug would quietly corrupt results:
-class inference from paths, per-class split determinism and coverage,
-near-duplicate clustering (including transitivity and the guarantee that a
-cluster never spans splits), VOC→YOLO coordinate maths (clamping, stale-XML
-dimensions), and the severity decision bands.
+**43 tests** in three groups:
+
+- **`test_pipeline.py` (20)** — the parts where a silent bug would quietly corrupt
+  results: class inference from paths, per-class split determinism and coverage,
+  near-duplicate clustering (including transitivity and the guarantee that a
+  cluster never spans splits), VOC→YOLO coordinate maths (clamping, stale-XML
+  dimensions), and the severity decision bands.
+- **`test_web_access.py` (16)** — the security properties: anonymous redirects, the
+  full role × route matrix, an Operator refused another Operator's inspection *and*
+  its image, an Operator refused the review endpoint even when posting directly,
+  role changes and deactivation applying to a live session, open-redirect blocking,
+  and the last-admin guard rails.
+- **`test_web_inspection.py` (7)** — real NEU-DET images through the real models
+  over HTTP: correct classification, persistence under a generated filename, batch
+  grouping, the unlocalised-texture-defect case, malformed-upload rejection, and a
+  review → CSV-export round trip. Skips automatically without trained weights.
 
 CI additionally runs the whole pipeline end to end on synthetic data and gates on
 `scripts/check_leakage.py`, so a regression in the splitter fails the build rather

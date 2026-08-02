@@ -42,3 +42,6 @@ reports/yolo_runs/
 
 # Claude Code local tooling
 .claude/
+
+# Web app runtime data (SQLite DB, uploaded and annotated images)
+web/data/

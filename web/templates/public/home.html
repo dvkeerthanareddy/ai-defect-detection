@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Automated surface inspection{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <div class="hero__inner">
+    <div>
+      <span class="hero__eyebrow">Computer vision for steel quality</span>
+      <h1>Catch surface defects before they leave the mill.</h1>
+      <p class="lead">
+        {{ settings.app_name }} replaces manual visual inspection of hot-rolled
+        steel with an AI pipeline that identifies the defect, marks where it is,
+        and issues an auditable PASS / FAIL / REVIEW decision — with a human
+        reviewer in the loop wherever the model is unsure.
+      </p>
+      <div class="hero__actions">
+        {% if user %}
+          <a href="/dashboard" class="btn btn--primary">Go to dashboard</a>
+          <a href="/inspection/new" class="btn btn--ghost">Run an inspection</a>
+        {% else %}
+          <a href="/login" class="btn btn--primary">Sign in to the platform</a>
+          <a href="/technology" class="btn btn--ghost">How it works</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="hero__panel">
+      <div class="hero__stats">
+        <div class="stat">
+          <span class="stat__value">{{ stats.inspections }}</span>
+          <span class="stat__label">Inspections</span>
+        </div>
+        <div class="stat">
+          <span class="stat__value">{{ stats.defects }}</span>
+          <span class="stat__label">Defects flagged</span>
+        </div>
+        <div class="stat">
+          <span class="stat__value">{{ stats.classes }}</span>
+          <span class="stat__label">Defect classes</span>
+        </div>
+      </div>
+      <div class="divider" style="background: rgba(255,255,255,.14)"></div>
+      <p class="small" style="margin:0; color:#b9cbdc">
+        <strong>Model status</strong><br>
+        {{ '🟢' if models.classifier else '🔴' }} Classification model
+        {{ 'online' if models.classifier else 'not installed' }}<br>
+        {{ '🟢' if models.detector else '🔴' }} Localisation model
+        {{ 'online' if models.detector else 'not installed' }}<br>
+        <span style="color:#8fa6bb">Inference device: {{ models.device }}</span>
+      </p>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section__inner">
+    <div class="section__head">
+      <h2>What the platform does</h2>
+      <p class="muted">
+        Two models cooperate on every surface, and a rule layer turns their output
+        into a decision an operator can act on and a manager can audit.
+      </p>
+    </div>
+    <div class="grid grid--3">
+      {% for item in capabilities %}
+      <div class="feature">
+        <span class="feature__icon">{{ item.icon }}</span>
+        <h3>{{ item.title }}</h3>
+        <p>{{ item.body }}</p>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section section--alt">
+  <div class="section__inner">
+    <div class="section__head">
+      <h2>Defects detected</h2>
+      <p class="muted">
+        The deployed models are trained on the six surface defect categories of
+        the NEU-DET benchmark for hot-rolled steel strip.
+      </p>
+    </div>
+    <div class="grid grid--3">
+      {% for defect in defects %}
+      <div class="defect-card">
+        <h4>{{ defect.name }}</h4>
+        <p class="muted">{{ defect.description }}</p>
+        <span class="badge badge--info">{{ defect.impact }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section__inner grid grid--sidebar">
+    <div>
+      <h2>How an inspection flows</h2>
+      <ol class="step-list">
+        <li>
+          <strong>Capture</strong> — an operator uploads a surface image, or a
+          batch from a shift, through the inspection module.
+        </li>
+        <li>
+          <strong>Classify &amp; localise</strong> — the CNN names the defect and
+          the detector marks each affected region with a confidence score.
+        </li>
+        <li>
+          <strong>Decide</strong> — the rule layer issues PASS, FAIL or REVIEW
+          with a severity band. Anything below the confidence threshold is sent
+          for human review rather than auto-classified.
+        </li>
+        <li>
+          <strong>Review</strong> — a QA Manager confirms or overturns the
+          verdict. Both the model's call and the human's are retained.
+        </li>
+        <li>
+          <strong>Report</strong> — defect distribution, verdict trends and
+          reviewer agreement feed the quality record, exportable as CSV.
+        </li>
+      </ol>
+    </div>
+
+    <aside class="card">
+      <h3>Why a REVIEW verdict exists</h3>
+      <p class="muted small">
+        A classifier always returns its best guess, even when it is unsure. In a
+        mill the expensive failure is not an abstention — it is a confidently
+        wrong call that ships a defective coil or scraps a good one.
+      </p>
+      <p class="muted small">
+        {{ settings.app_name }} therefore refuses to convert a low-confidence
+        prediction into a verdict. It escalates instead, and records who decided
+        and when.
+      </p>
+      <div class="divider"></div>
+      <h3>Honest limitations</h3>
+      <p class="muted small">
+        The models are trained on a public benchmark, not on your line. Accuracy
+        on that benchmark is not evidence of transfer to different lighting,
+        cameras or steel grades — a deployment needs recalibration on plant data,
+        including defect-free samples.
+      </p>
+      <a href="/technology" class="btn btn--secondary btn--sm">Read the details</a>
+    </aside>
+  </div>
+</section>
+{% endblock %}

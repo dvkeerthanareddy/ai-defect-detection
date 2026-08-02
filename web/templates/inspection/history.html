@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block title %}Inspection history{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>Inspection history</h1>
+      <p class="muted">
+        {% if user.can_view_all_inspections() %}
+          All inspections recorded on this platform.
+        {% else %}
+          Inspections you have run. Operators see only their own work.
+        {% endif %}
+      </p>
+    </div>
+    <div class="spacer"></div>
+    <a href="/inspection/new" class="btn btn--primary">+ New inspection</a>
+  </div>
+
+  <form method="get" action="/inspection" class="filter-bar">
+    <div class="field">
+      <label for="verdict">Verdict</label>
+      <select id="verdict" name="verdict">
+        <option value="">All</option>
+        {% for v in ['PASS', 'FAIL', 'REVIEW'] %}
+          <option value="{{ v }}" {% if filters.verdict == v %}selected{% endif %}>{{ v }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="defect">Defect class</label>
+      <select id="defect" name="defect">
+        <option value="">All</option>
+        {% for name in defect_classes %}
+          <option value="{{ name }}" {% if filters.defect == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label for="pending">Review state</label>
+      <select id="pending" name="pending">
+        <option value="">All</option>
+        <option value="1" {% if filters.pending == '1' %}selected{% endif %}>
+          Awaiting review
+        </option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn--primary">Apply</button>
+    <a href="/inspection" class="btn btn--secondary">Reset</a>
+  </form>
+
+  <div class="card card--flush">
+    {% if inspections %}
+    <div class="table-wrap">
+      <table class="data">
+        <thead>
+          <tr>
+            <th></th><th>Image</th>
+            {% if user.can_view_all_inspections() %}<th>Operator</th>{% endif %}
+            <th>Defect</th><th>Confidence</th><th>Verdict</th>
+            <th>Severity</th><th>Review</th><th>When</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in inspections %}
+          <tr>
+            <td>
+              <a href="/inspection/{{ item.id }}">
+                <img class="thumb" loading="lazy"
+                     src="/inspection/{{ item.id }}/image" alt="">
+              </a>
+            </td>
+            <td>
+              <a href="/inspection/{{ item.id }}">{{ item.original_filename }}</a>
+              {% if item.batch %}
+                <div class="muted small">{{ item.batch.reference }}</div>
+              {% endif %}
+            </td>
+            {% if user.can_view_all_inspections() %}
+              <td class="muted small">{{ item.created_by.username }}</td>
+            {% endif %}
+            <td>{{ item.predicted_class or '—' }}</td>
+            <td>{{ item.confidence | percent if item.confidence else '—' }}</td>
+            <td>
+              <span class="badge {{ item.final_verdict | verdict_class }}">
+                {{ item.final_verdict.value }}
+              </span>
+            </td>
+            <td>
+              <span class="badge {{ item.severity | severity_class }}">{{ item.severity }}</span>
+            </td>
+            <td>
+              {% if item.is_reviewed %}
+                {% if item.was_overturned %}
+                  <span class="badge badge--warn">overturned</span>
+                {% else %}
+                  <span class="badge badge--pass">confirmed</span>
+                {% endif %}
+              {% elif item.needs_review %}
+                <span class="badge badge--review">pending</span>
+              {% else %}
+                <span class="muted small">—</span>
+              {% endif %}
+            </td>
+            <td class="muted small nowrap">{{ item.created_at | time_ago }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pagination">
+      {% set qs = 'verdict=' ~ filters.verdict ~ '&defect=' ~ filters.defect ~ '&pending=' ~ filters.pending %}
+      {% if page > 1 %}
+        <a class="btn btn--secondary btn--sm" href="/inspection?{{ qs }}&page={{ page - 1 }}">← Previous</a>
+      {% endif %}
+      <span class="muted small">Page {{ page }}</span>
+      {% if has_next %}
+        <a class="btn btn--secondary btn--sm" href="/inspection?{{ qs }}&page={{ page + 1 }}">Next →</a>
+      {% endif %}
+    </div>
+    {% else %}
+      <div class="empty">
+        <span class="empty__icon">🔍</span>
+        <p>No inspections match these filters.</p>
+        <a href="/inspection/new" class="btn btn--primary btn--sm">Run an inspection</a>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

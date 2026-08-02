@@ -15,7 +15,16 @@ matplotlib>=3.7.0
 seaborn>=0.13.0
 plotly>=5.18.0
 
-# App
+# Web platform (FastAPI + server-rendered Jinja2 templates)
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
+jinja2>=3.1.0
+python-multipart>=0.0.9      # multipart form / file upload parsing
+sqlalchemy>=2.0.0
+bcrypt>=4.1.0                # password hashing
+itsdangerous>=2.1.0          # signed session cookies
+
+# ML inspection console (internal tool for model debugging)
 streamlit>=1.30.0
 
 # Utilities

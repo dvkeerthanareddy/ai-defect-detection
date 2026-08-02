@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}User management{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>User management</h1>
+      <p class="muted">
+        Accounts, roles and access. Every change here is written to the audit log.
+      </p>
+    </div>
+  </div>
+
+  {% if flash %}<div class="alert alert--success">{{ flash }}</div>{% endif %}
+  {% if error %}<div class="alert alert--error">{{ error }}</div>{% endif %}
+
+  <div class="grid grid--sidebar">
+    <div class="card card--flush">
+      <div class="card__head"><h2>Accounts ({{ users | length }})</h2></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>User</th><th>Role</th><th>Status</th>
+              <th class="right">Inspections</th><th>Last sign-in</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for account in users %}
+            <tr>
+              <td>
+                <strong>{{ account.full_name }}</strong>
+                <div class="muted small">
+                  {{ account.username }} · {{ account.email }}
+                  {% if account.id == user.id %}
+                    <span class="badge badge--info">you</span>
+                  {% endif %}
+                </div>
+              </td>
+              <td>
+                <form method="post" action="/admin/users/{{ account.id }}/role"
+                      class="inline-form">
+                  <select name="role" onchange="this.form.submit()"
+                          {% if account.id == user.id %}disabled
+                          title="You cannot change your own role"{% endif %}
+                          style="font-size:.8rem; padding:.2rem .4rem; width:auto">
+                    {% for role in roles %}
+                      <option value="{{ role.value }}"
+                        {% if account.role == role %}selected{% endif %}>
+                        {{ role.label }}
+                      </option>
+                    {% endfor %}
+                  </select>
+                </form>
+              </td>
+              <td>
+                {% if account.is_active %}
+                  <span class="badge badge--pass">active</span>
+                {% else %}
+                  <span class="badge badge--neutral">disabled</span>
+                {% endif %}
+                {% if account.failed_login_count >= 10 %}
+                  <div><span class="badge badge--fail">locked</span></div>
+                {% elif account.failed_login_count %}
+                  <div class="muted small">{{ account.failed_login_count }} failed</div>
+                {% endif %}
+              </td>
+              <td class="right">{{ counts.get(account.id, 0) }}</td>
+              <td class="muted small nowrap">{{ account.last_login_at | time_ago }}</td>
+              <td class="right nowrap">
+                <form method="post" action="/admin/users/{{ account.id }}/toggle"
+                      class="inline-form">
+                  <button type="submit"
+                          class="btn btn--sm {% if account.is_active %}btn--secondary{% else %}btn--success{% endif %}"
+                          {% if account.id == user.id %}disabled
+                          title="You cannot deactivate your own account"{% endif %}>
+                    {{ 'Disable' if account.is_active else 'Enable' }}
+                  </button>
+                </form>
+                <form method="post" action="/admin/users/{{ account.id }}/reset-password"
+                      class="inline-form"
+                      data-confirm="Reset the password for {{ account.username }}? A new one will be shown once.">
+                  <button type="submit" class="btn btn--sm btn--secondary">Reset password</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <aside style="display:flex; flex-direction:column; gap:1rem">
+      <div class="card">
+        <h3>Add a user</h3>
+        <form method="post" action="/admin/users">
+          <div class="field">
+            <label for="full_name">Full name</label>
+            <input type="text" id="full_name" name="full_name" required maxlength="255">
+          </div>
+          <div class="field">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" required maxlength="64"
+                   pattern="[A-Za-z0-9_]+" autocapitalize="none">
+            <p class="field__hint">Letters, digits and underscores.</p>
+          </div>
+          <div class="field">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email" required maxlength="255">
+          </div>
+          <div class="field">
+            <label for="role">Role</label>
+            <select id="role" name="role" required>
+              {% for role in roles %}
+                <option value="{{ role.value }}"
+                  {% if role.value == 'operator' %}selected{% endif %}>
+                  {{ role.label }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="password">Initial password</label>
+            <input type="password" id="password" name="password" required minlength="10">
+            <p class="field__hint">At least 10 characters. Stored only as a bcrypt hash.</p>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block">Create account</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Role capabilities</h3>
+        {% for role in roles %}
+          <div style="margin-bottom:.7rem">
+            <span class="role-pill role-pill--{{ role.value }}">{{ role.label }}</span>
+            <p class="muted small" style="margin:.25rem 0 0">{{ role.description }}</p>
+          </div>
+        {% endfor %}
+        <div class="divider"></div>
+        <p class="muted small" style="margin:0">
+          Accounts are disabled rather than deleted, so their inspections keep an
+          author and the audit trail stays complete. The last active administrator
+          cannot be demoted or disabled.
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

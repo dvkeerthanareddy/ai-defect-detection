@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ settings.app_name }}{% endblock %} · {{ settings.app_name }}</title>
+  <link rel="stylesheet" href="/static/css/style.css?v={{ asset_version() }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔎</text></svg>">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+
+<header class="topbar">
+  <a class="brand" href="/">
+    <span class="brand__mark">FS</span>
+    <span class="brand__text">
+      <strong>{{ settings.app_name }}</strong>
+      <small>{{ settings.app_tagline }}</small>
+    </span>
+  </a>
+
+  <nav class="topnav">
+    {% if user %}
+      <a href="/dashboard" class="{% if request.url.path == '/dashboard' %}is-active{% endif %}">Dashboard</a>
+      <a href="/inspection/new" class="{% if request.url.path == '/inspection/new' %}is-active{% endif %}">New inspection</a>
+      <a href="/inspection" class="{% if request.url.path == '/inspection' %}is-active{% endif %}">History</a>
+      {% if user.can_view_reports() %}
+        <a href="/reports" class="{% if '/reports' in request.url.path %}is-active{% endif %}">Reports</a>
+      {% endif %}
+      {% if user.can_manage_users() %}
+        <a href="/admin/users" class="{% if '/admin/users' in request.url.path %}is-active{% endif %}">Users</a>
+        <a href="/admin/audit" class="{% if '/admin/audit' in request.url.path %}is-active{% endif %}">Audit</a>
+      {% endif %}
+    {% else %}
+      <a href="/">Home</a>
+      <a href="/about">About</a>
+      <a href="/technology">Technology</a>
+    {% endif %}
+  </nav>
+
+  <div class="topbar__user">
+    {% if user %}
+      <div class="avatar" title="{{ user.full_name }}">{{ user.initials }}</div>
+      <div class="topbar__meta">
+        <strong>{{ user.full_name }}</strong>
+        <small>{{ user.role.label }}</small>
+      </div>
+      <form method="post" action="/logout" class="inline-form">
+        <button type="submit" class="btn btn--ghost btn--sm">Sign out</button>
+      </form>
+    {% else %}
+      <a href="/login" class="btn btn--primary btn--sm">Sign in</a>
+    {% endif %}
+  </div>
+</header>
+
+{% block content %}{% endblock %}
+
+<footer class="footer">
+  <div class="footer__inner">
+    <div>
+      <strong>{{ settings.company_name }}</strong>
+      <p class="muted">
+        AI-assisted surface inspection for iron &amp; steel production.
+        Decisions are advisory and subject to QA review.
+      </p>
+    </div>
+    <div class="muted small">
+      <p>Models: ResNet18 classifier · YOLOv8n detector</p>
+      <p>&copy; {{ current_year }} — demonstration system, not certified for
+         safety-critical acceptance.</p>
+    </div>
+  </div>
+</footer>
+
+<script src="/static/js/app.js?v={{ asset_version() }}" defer></script>
+</body>
+</html>

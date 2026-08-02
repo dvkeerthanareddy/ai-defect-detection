@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}Reports &amp; analytics{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>Reports &amp; analytics</h1>
+      <p class="muted">Quality record for {{ start }} to {{ end }}.</p>
+    </div>
+    <div class="spacer"></div>
+    <a href="/reports/export.csv?start={{ start }}&end={{ end }}" class="btn btn--primary">
+      Export CSV
+    </a>
+  </div>
+
+  <form method="get" action="/reports" class="filter-bar">
+    <div class="field">
+      <label for="start">From</label>
+      <input type="date" id="start" name="start" value="{{ start }}">
+    </div>
+    <div class="field">
+      <label for="end">To</label>
+      <input type="date" id="end" name="end" value="{{ end }}">
+    </div>
+    <button type="submit" class="btn btn--primary">Apply</button>
+    <a href="/reports" class="btn btn--secondary">Last 30 days</a>
+  </form>
+
+  {% if not total %}
+    <div class="card empty">
+      <span class="empty__icon">📊</span>
+      <p>No inspections in this period.</p>
+    </div>
+  {% else %}
+
+  <div class="grid grid--4" style="margin-bottom:1rem">
+    <div class="card stat">
+      <span class="stat__label">Inspected</span>
+      <span class="stat__value">{{ total }}</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Reject rate</span>
+      <span class="stat__value" style="color:var(--fail)">
+        {{ (verdict_counts.FAIL / total) | percent }}
+      </span>
+      <span class="stat__hint">{{ verdict_counts.FAIL }} rejected</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Reviewer agreement</span>
+      <span class="stat__value">
+        {% if review.agreement is not none %}{{ review.agreement | percent }}{% else %}—{% endif %}
+      </span>
+      <span class="stat__hint">
+        {{ review.overturned }} of {{ review.reviewed }} overturned
+      </span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Mean confidence</span>
+      <span class="stat__value">
+        {% if mean_confidence %}{{ mean_confidence | percent }}{% else %}—{% endif %}
+      </span>
+      <span class="stat__hint">Across classified surfaces</span>
+    </div>
+  </div>
+
+  <div class="grid grid--2" style="margin-bottom:1rem">
+    <div class="card">
+      <h3>Verdict mix</h3>
+      <div class="bars" style="margin-top:.75rem">
+        {% for name in ['PASS', 'FAIL', 'REVIEW'] %}
+        {% set count = verdict_counts[name] %}
+        <div class="bar__row">
+          <span class="bar__label">{{ name }}</span>
+          <span class="bar__track">
+            <span class="bar__fill bar__fill--{{ name | lower }}"
+                  style="width: {{ (count / total * 100) | round(1) }}%"></span>
+          </span>
+          <span class="bar__value">{{ count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Defect distribution</h3>
+      {% if distribution %}
+      {% set top = distribution.values() | max %}
+      <div class="bars" style="margin-top:.75rem">
+        {% for name, count in distribution.items() %}
+        <div class="bar__row">
+          <span class="bar__label" title="{{ name }}">{{ name }}</span>
+          <span class="bar__track">
+            <span class="bar__fill" style="width: {{ (count / top * 100) | round(1) }}%"></span>
+          </span>
+          <span class="bar__value">{{ count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+        <p class="muted small">No classified defects in this period.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="grid grid--2" style="margin-bottom:1rem">
+    <div class="card">
+      <h3>Daily volume and rejections</h3>
+      {% if trend %}
+      {% set peak = trend | map(attribute='total') | max %}
+      <div class="trend">
+        {% for day in trend %}
+        <div class="trend__col" title="{{ day.day }} — {{ day.total }} inspected, {{ day.fail }} rejected">
+          {% if day.fail %}
+            <div class="trend__fail" style="height: {{ (day.fail / peak * 80) | round(1) }}px"></div>
+          {% endif %}
+          <div class="trend__total"
+               style="height: {{ ((day.total - day.fail) / peak * 80) | round(1) }}px"></div>
+        </div>
+        {% endfor %}
+      </div>
+      <p class="muted small" style="margin-top:.5rem">
+        <span class="badge badge--neutral">passed / review</span>
+        <span class="badge badge--fail">rejected</span>
+        · peak {{ peak }} per day
+      </p>
+      {% else %}
+        <p class="muted small">Not enough data for a trend.</p>
+      {% endif %}
+    </div>
+
+    <div class="card">
+      <h3>Severity mix</h3>
+      {% if severity_mix %}
+      {% set top = severity_mix.values() | max %}
+      <div class="bars" style="margin-top:.75rem">
+        {% for name, count in severity_mix.items() %}
+        <div class="bar__row">
+          <span class="bar__label">{{ name }}</span>
+          <span class="bar__track">
+            <span class="bar__fill" style="width: {{ (count / top * 100) | round(1) }}%"></span>
+          </span>
+          <span class="bar__value">{{ count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      <div class="divider"></div>
+      <p class="muted small" style="margin:0">
+        Severity bands come from localised defect area and region count. They are
+        an engineering placeholder, not a customer acceptance specification.
+      </p>
+    </div>
+  </div>
+
+  <div class="grid grid--2">
+    <div class="card card--flush">
+      <div class="card__head"><h3>Throughput by operator</h3></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>Operator</th><th class="right">Inspected</th>
+                <th class="right">Rejected</th><th class="right">Reject rate</th></tr>
+          </thead>
+          <tbody>
+            {% for row in operators %}
+            <tr>
+              <td>{{ row.name }}<div class="muted small">{{ row.username }}</div></td>
+              <td class="right">{{ row.count }}</td>
+              <td class="right">{{ row.fail }}</td>
+              <td class="right">{{ row.fail_rate | percent }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Review status</h3>
+      <dl class="kv" style="margin-top:.5rem">
+        <dt>Reviewed</dt><dd>{{ review.reviewed }}</dd>
+        <dt>Model confirmed</dt><dd>{{ review.reviewed - review.overturned }}</dd>
+        <dt>Overturned by QA</dt><dd>{{ review.overturned }}</dd>
+        <dt>Still pending</dt>
+        <dd>{{ review.pending if review.pending > 0 else 0 }}</dd>
+      </dl>
+      <div class="divider"></div>
+      <h3>Why agreement matters</h3>
+      <p class="muted small" style="margin:0">
+        Reviewer agreement is the earliest warning that the model has drifted away
+        from the surfaces this line actually produces. A falling rate justifies
+        recalibration on fresh plant images, before the reject rate itself moves.
+      </p>
+      {% if review.reviewed and review.agreement is not none and review.agreement < 0.8 %}
+        <div class="alert alert--warn small" style="margin-top:.75rem">
+          Agreement is below 80%. Consider retraining on recent plant data.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

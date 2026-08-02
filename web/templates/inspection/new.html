@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}New inspection{% endblock %}
+
+{% block content %}
+<div class="page page--narrow">
+  <div class="page__head">
+    <div>
+      <h1>New inspection</h1>
+      <p class="muted">
+        Upload one surface image for an immediate verdict, or several to inspect a
+        batch in one run.
+      </p>
+    </div>
+  </div>
+
+  {% if error %}
+    <div class="alert alert--error">
+      {{ error }}
+      {% if rejected %}
+        <ul>{% for line in rejected %}<li>{{ line }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+  {% endif %}
+
+  {% if not models.classifier and not models.detector %}
+    <div class="alert alert--warn">
+      <strong>Models unavailable.</strong> No trained weights were found, so
+      inspections cannot run.
+    </div>
+  {% elif not models.detector %}
+    <div class="alert alert--info">
+      Localisation model not installed — surfaces will be classified but defects
+      will not be boxed.
+    </div>
+  {% elif not models.classifier %}
+    <div class="alert alert--info">
+      Classification model not installed — defects will be localised but not named.
+    </div>
+  {% endif %}
+
+  <form method="post" action="/inspection/new" enctype="multipart/form-data"
+        id="inspect-form">
+    <div class="card">
+      <div class="field">
+        <label for="files">Surface images</label>
+        <div class="upload-drop" id="drop-zone">
+          <span class="upload-drop__icon">📤</span>
+          <p class="muted small" style="margin:0">
+            Choose up to {{ max_batch }} images — JPG, PNG, BMP or TIFF, 10 MB each.
+          </p>
+          <input type="file" id="files" name="files" multiple required
+                 accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff"
+                 style="margin-top:.75rem">
+          <div id="file-list"></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="confidence">
+          Detection confidence threshold — <span id="conf-value">0.25</span>
+        </label>
+        <input type="range" id="confidence" name="confidence"
+               min="0.05" max="0.95" step="0.05" value="0.25">
+        <p class="field__hint">
+          Lower catches more defects but raises false alarms. Below this
+          threshold a region is not reported.
+        </p>
+      </div>
+
+      <div class="field">
+        <label for="batch_reference">Batch reference <span class="muted">(optional)</span></label>
+        <input type="text" id="batch_reference" name="batch_reference"
+               placeholder="e.g. COIL-4471 / Shift B" maxlength="64">
+        <p class="field__hint">Used when more than one image is uploaded.</p>
+      </div>
+
+      <div class="field">
+        <label for="notes">Notes <span class="muted">(optional)</span></label>
+        <textarea id="notes" name="notes" maxlength="1000"
+                  placeholder="Line, coil, camera station, anything a reviewer should know."></textarea>
+      </div>
+
+      <div class="btn-row">
+        <button type="submit" class="btn btn--primary" id="submit-btn"
+                {% if not models.classifier and not models.detector %}disabled{% endif %}>
+          Run inspection
+        </button>
+        <a href="/dashboard" class="btn btn--secondary">Cancel</a>
+      </div>
+      <p class="field__hint" id="progress-hint" hidden>
+        Running the models — this takes a moment per image.
+      </p>
+    </div>
+  </form>
+
+  <div class="card" style="margin-top:1rem">
+    <h3>What happens next</h3>
+    <p class="muted small" style="margin:0">
+      Each surface is classified, localised and given a PASS / FAIL / REVIEW
+      verdict with a severity band. Anything the model is unsure about is routed
+      to a QA Manager instead of being auto-classified. Your name and the
+      timestamp are recorded against every inspection.
+    </p>
+  </div>
+</div>
+{% endblock %}

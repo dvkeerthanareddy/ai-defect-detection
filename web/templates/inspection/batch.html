@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Batch {{ batch.reference }}{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>Batch {{ batch.reference }}</h1>
+      <p class="muted">
+        {{ summary.total }} surfaces · {{ batch.created_at | datetime }} ·
+        by {{ batch.created_by.full_name }}
+      </p>
+      {% if batch.notes %}<p class="muted small">"{{ batch.notes }}"</p>{% endif %}
+    </div>
+    <div class="spacer"></div>
+    <a href="/inspection/new" class="btn btn--primary">+ New inspection</a>
+  </div>
+
+  <div class="grid grid--4" style="margin-bottom:1rem">
+    <div class="card stat">
+      <span class="stat__label">Inspected</span>
+      <span class="stat__value">{{ summary.total }}</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Rejected</span>
+      <span class="stat__value" style="color:var(--fail)">{{ summary.fail }}</span>
+      <span class="stat__hint">
+        {{ (summary.fail / summary.total) | percent if summary.total else '—' }} of batch
+      </span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Needs review</span>
+      <span class="stat__value" style="color:var(--review)">{{ summary.review }}</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Passed</span>
+      <span class="stat__value" style="color:var(--pass)">{{ summary['pass'] }}</span>
+    </div>
+  </div>
+
+  <div class="grid grid--sidebar">
+    <div class="card card--flush">
+      <div class="card__head"><h2>Surfaces in this batch</h2></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th></th><th>Image</th><th>Defect</th><th>Confidence</th>
+                <th>Verdict</th><th>Severity</th><th>Regions</th></tr>
+          </thead>
+          <tbody>
+            {% for item in inspections %}
+            <tr>
+              <td>
+                <a href="/inspection/{{ item.id }}">
+                  <img class="thumb" loading="lazy"
+                       src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}"
+                       alt="">
+                </a>
+              </td>
+              <td><a href="/inspection/{{ item.id }}">{{ item.original_filename }}</a></td>
+              <td>{{ item.predicted_class or '—' }}</td>
+              <td>{{ item.confidence | percent if item.confidence else '—' }}</td>
+              <td>
+                <span class="badge {{ item.final_verdict | verdict_class }}">
+                  {{ item.final_verdict.value }}
+                </span>
+              </td>
+              <td>
+                <span class="badge {{ item.severity | severity_class }}">{{ item.severity }}</span>
+              </td>
+              <td>{{ item.detection_count }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <aside class="card">
+      <h3>Defect distribution</h3>
+      {% if distribution %}
+      {% set top = distribution.values() | max %}
+      <div class="bars" style="margin-top:.75rem">
+        {% for name, count in distribution.items() %}
+        <div class="bar__row">
+          <span class="bar__label" title="{{ name }}">{{ name }}</span>
+          <span class="bar__track">
+            <span class="bar__fill" style="width: {{ (count / top * 100) | round(1) }}%"></span>
+          </span>
+          <span class="bar__value">{{ count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+        <p class="muted small">No classified defects in this batch.</p>
+      {% endif %}
+
+      <div class="divider"></div>
+      <h3>Batch decision</h3>
+      <p class="muted small" style="margin:0">
+        {% if summary.fail == 0 and summary.review == 0 %}
+          Every surface passed. The batch can be released.
+        {% elif summary.fail %}
+          {{ summary.fail }} surface(s) were rejected. Route the affected
+          material to rework and hold the batch pending QA sign-off.
+        {% else %}
+          {{ summary.review }} surface(s) need a QA Manager's judgement before
+          this batch can be released.
+        {% endif %}
+      </p>
+    </aside>
+  </div>
+</div>
+{% endblock %}

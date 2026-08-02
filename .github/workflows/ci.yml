@@ -29,9 +29,15 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-          pip install numpy Pillow PyYAML scikit-learn pytest
+          pip install numpy Pillow PyYAML scikit-learn pytest httpx
+          # The web layer's own dependencies. ultralytics and streamlit stay out:
+          # both are imported lazily, so the tests that need them skip instead.
+          pip install fastapi 'uvicorn[standard]' jinja2 python-multipart \
+                      sqlalchemy bcrypt itsdangerous
 
-      - name: Run unit tests
+      - name: Run unit and access-control tests
+        # test_web_inspection.py self-skips without trained weights, so this
+        # covers the pipeline logic and the full role matrix.
         run: python -m pytest tests/ -v
 
       - name: Smoke-test the full pipeline on synthetic data
@@ -58,3 +64,17 @@ jobs:
           test -f reports/figures/confusion_matrix.png
           test -f data/yolo/data.yaml
           echo "all expected artefacts produced"
+
+      - name: Check the web app boots and enforces access
+        run: |
+          python -m web.seed
+          python -c "
+          from fastapi.testclient import TestClient
+          from web.main import app
+          c = TestClient(app, follow_redirects=False)
+          assert c.get('/').status_code == 200, 'public home must be reachable'
+          assert c.get('/healthz').status_code == 200
+          assert c.get('/dashboard').status_code == 303, 'anonymous must be redirected'
+          assert c.get('/admin/users').status_code == 303
+          print('web app boots and refuses anonymous access')
+          "

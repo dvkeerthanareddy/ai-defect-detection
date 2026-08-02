@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+
+{% block content %}
+<div class="auth-wrap">
+  <div class="auth-card">
+    <h1>Sign in</h1>
+    <p class="muted small">Access to inspection data is restricted and audited.</p>
+
+    {% if error %}
+      <div class="alert alert--error">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="/login" autocomplete="on">
+      <input type="hidden" name="next" value="{{ next }}">
+
+      <div class="field">
+        <label for="username">Username</label>
+        <input type="text" id="username" name="username" required autofocus
+               autocapitalize="none" autocomplete="username"
+               value="{{ username or '' }}">
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" required
+               autocomplete="current-password">
+      </div>
+
+      <button type="submit" class="btn btn--primary btn--block">Sign in</button>
+    </form>
+
+    {# Demo accounts are listed only outside production so a reviewer can try the
+       role separation without being handed credentials out of band. #}
+    {% if not settings.is_production %}
+    <div class="demo-creds">
+      <strong>Demo accounts</strong>
+      <p class="muted" style="margin:.2rem 0 0">
+        Seeded by <code>python -m web.seed</code>. Each role sees a different
+        system.
+      </p>
+      <table>
+        <tr>
+          <td><code>admin</code></td>
+          <td><code>Admin!2345</code></td>
+          <td><span class="role-pill role-pill--admin">Administrator</span></td>
+        </tr>
+        <tr>
+          <td><code>qa.manager</code></td>
+          <td><code>Review!2345</code></td>
+          <td><span class="role-pill role-pill--qa_manager">QA Manager</span></td>
+        </tr>
+        <tr>
+          <td><code>operator</code></td>
+          <td><code>Operate!2345</code></td>
+          <td><span class="role-pill role-pill--operator">Operator</span></td>
+        </tr>
+      </table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

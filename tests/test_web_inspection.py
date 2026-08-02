@@ -1,0 +1,258 @@
+"""Integration test: real images through the real models via the web app.
+
+Unlike ``test_web_access.py`` (which never touches the models), this exercises the
+whole path — HTTP upload, validation, inference, image persistence, database
+record, review workflow and CSV export.
+
+It is skipped automatically when the trained weights or the prepared dataset are
+absent, so it does not fail on a clean checkout or in CI.
+
+Run with:
+    python -m pytest tests/test_web_inspection.py -v
+or standalone:
+    python tests/test_web_inspection.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+_TMP = tempfile.mkdtemp(prefix="ferroscan-integration-")
+os.environ["DATABASE_URL"] = f"sqlite:///{_TMP}/integration.db"
+os.environ["SECRET_KEY"] = "integration-only-secret"
+os.environ["APP_ENV"] = "development"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+
+from web.database import SessionLocal, init_database  # noqa: E402
+from web.main import app  # noqa: E402
+from web.models import Inspection, Role, User, Verdict  # noqa: E402
+from web.security import hash_password  # noqa: E402
+
+PASSWORD = "TestPass!2345"
+CLASSIFIER = ROOT / "models" / "classifier.pt"
+TEST_SPLIT = ROOT / "data" / "processed" / "test"
+
+requires_models = pytest.mark.skipif(
+    not CLASSIFIER.exists() or not TEST_SPLIT.exists(),
+    reason="trained weights or prepared dataset not present",
+)
+
+
+def _sample(defect: str) -> Path:
+    candidates = sorted((TEST_SPLIT / defect).glob("*.jpg"))
+    if not candidates:
+        pytest.skip(f"no test images for {defect}")
+    return candidates[0]
+
+
+# Prefixed so this module can share a process — and therefore the app's single
+# settings object and database — with tests/test_web_access.py. Both modules set
+# DATABASE_URL at import time, but web.config is only imported once, so whichever
+# runs first owns the database and the second must not collide on unique columns.
+OPERATOR = "insp_op"
+REVIEWER = "insp_qa"
+
+
+def setup_module(module=None):  # noqa: ANN001
+    init_database()
+    with SessionLocal() as session:
+        for username, role in [(OPERATOR, Role.OPERATOR), (REVIEWER, Role.QA_MANAGER)]:
+            # Checked per user rather than once, so a partially-seeded database
+            # from a previous module is topped up instead of raising.
+            if session.scalar(select(User).where(User.username == username)):
+                continue
+            session.add(
+                User(
+                    username=username,
+                    email=f"{username}@test.example",
+                    full_name=f"Test {username}",
+                    password_hash=hash_password(PASSWORD),
+                    role=role,
+                )
+            )
+        session.commit()
+
+
+def _client(username: str) -> TestClient:
+    client = TestClient(app, follow_redirects=False)
+    response = client.post("/login", data={"username": username, "password": PASSWORD})
+    assert response.status_code == 303
+    return client
+
+
+def _upload(client: TestClient, paths, **form):
+    files = [("files", (p.name, p.read_bytes(), "image/jpeg")) for p in paths]
+    data = {"confidence": "0.25", "batch_reference": "", "notes": ""}
+    data.update(form)
+    return client.post("/inspection/new", files=files, data=data)
+
+
+@requires_models
+def test_single_upload_classifies_correctly_and_persists():
+    path = _sample("scratches")
+    response = _upload(_client(OPERATOR), [path])
+
+    assert response.status_code == 303
+    location = response.headers["location"]
+    assert location.startswith("/inspection/")
+    inspection_id = int(location.rsplit("/", 1)[1])
+
+    with SessionLocal() as session:
+        item = session.get(Inspection, inspection_id)
+        assert item is not None
+        assert item.predicted_class == "scratches", "known-class image misclassified"
+        assert item.confidence > 0.5
+        assert item.verdict is Verdict.FAIL, "a defect image must not PASS"
+        assert item.latency_ms and item.latency_ms > 0
+        assert item.stored_filename, "the uploaded image must be persisted"
+        # The stored name must not be the client-supplied one.
+        assert item.stored_filename != path.name
+
+
+@requires_models
+def test_uploaded_images_are_served_only_to_permitted_users():
+    response = _upload(_client(OPERATOR), [_sample("patches")])
+    inspection_id = int(response.headers["location"].rsplit("/", 1)[1])
+
+    owner = _client(OPERATOR)
+    assert owner.get(f"/inspection/{inspection_id}/image").status_code == 200
+
+    # Anonymous access must be refused — uploads are not on a public static mount.
+    anonymous = TestClient(app, follow_redirects=False)
+    assert anonymous.get(f"/inspection/{inspection_id}/image").status_code == 303
+
+
+@requires_models
+def test_batch_upload_groups_inspections():
+    paths = [_sample(name) for name in ("scratches", "patches", "crazing")]
+    response = _upload(_client(OPERATOR), paths, batch_reference="COIL-TEST-1")
+
+    assert response.status_code == 303
+    assert "/inspection/batch/" in response.headers["location"]
+    batch_id = int(response.headers["location"].rsplit("/", 1)[1])
+
+    with SessionLocal() as session:
+        rows = list(
+            session.scalars(select(Inspection).where(Inspection.batch_id == batch_id))
+        )
+        assert len(rows) == 3
+        predicted = {item.predicted_class for item in rows}
+        assert predicted == {"scratches", "patches", "crazing"}
+
+
+@requires_models
+def test_texture_defect_is_classified_but_may_not_localise():
+    """Crazing covers the whole surface, so the detector often draws no box.
+
+    That is expected behaviour, not a failure — but the verdict must still be
+    FAIL and the severity must say 'unlocalised' rather than 'none', which would
+    read as a clean surface.
+    """
+    response = _upload(_client(OPERATOR), [_sample("crazing")])
+    inspection_id = int(response.headers["location"].rsplit("/", 1)[1])
+
+    with SessionLocal() as session:
+        item = session.get(Inspection, inspection_id)
+        assert item.predicted_class == "crazing"
+        assert item.verdict is Verdict.FAIL
+        if item.detection_count == 0:
+            assert item.severity == "unlocalised"
+            assert item.annotated_filename is None
+
+
+@requires_models
+def test_malformed_upload_is_rejected_cleanly():
+    """A junk file must return 400, not a 500 and not a runtime pip install.
+
+    Ultralytics patches PIL.Image.open so that any failure triggers
+    ``check_requirements("pi-heif")``. web.services.inference deliberately calls
+    the unpatched opener; this test is what keeps that bypass in place.
+    """
+    client = _client(OPERATOR)
+    response = client.post(
+        "/inspection/new",
+        files={"files": ("payload.jpg", b"this is definitely not an image", "image/jpeg")},
+        data={"confidence": "0.25"},
+    )
+    assert response.status_code == 400
+    assert "not a readable image" in response.text
+
+
+@requires_models
+def test_oversized_declared_extension_is_rejected():
+    client = _client(OPERATOR)
+    response = client.post(
+        "/inspection/new",
+        files={"files": ("notes.txt", b"plain text", "text/plain")},
+        data={"confidence": "0.25"},
+    )
+    assert response.status_code == 400
+    assert "unsupported file type" in response.text
+
+
+@requires_models
+def test_review_and_csv_export_round_trip():
+    response = _upload(_client(OPERATOR), [_sample("inclusion")])
+    inspection_id = int(response.headers["location"].rsplit("/", 1)[1])
+
+    qa = _client(REVIEWER)
+    review = qa.post(
+        f"/inspection/{inspection_id}/review",
+        data={"decision": "PASS", "notes": "surface acceptable on re-check"},
+    )
+    assert review.status_code == 303
+
+    export = qa.get("/reports/export.csv")
+    assert export.status_code == 200
+    assert export.headers["content-type"].startswith("text/csv")
+
+    lines = export.text.strip().splitlines()
+    header = lines[0].split(",")
+    assert "model_verdict" in header and "final_verdict" in header
+
+    row = next(line for line in lines[1:] if line.startswith(f"{inspection_id},"))
+    fields = row.split(",")
+    assert fields[header.index("model_verdict")] == "FAIL"
+    assert fields[header.index("final_verdict")] == "PASS"
+    assert fields[header.index("overturned")] == "yes"
+    assert fields[header.index("reviewed_by")] == REVIEWER
+
+
+def _run_standalone() -> int:
+    import traceback
+
+    if not CLASSIFIER.exists() or not TEST_SPLIT.exists():
+        print("SKIPPED — trained weights or prepared dataset not present.")
+        return 0
+
+    setup_module()
+    tests = [
+        (name, fn)
+        for name, fn in sorted(globals().items())
+        if name.startswith("test_") and callable(fn)
+    ]
+    failures = 0
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"  PASS  {name}")
+        except Exception:
+            failures += 1
+            print(f"  FAIL  {name}")
+            traceback.print_exc()
+    print(f"\n{len(tests) - failures}/{len(tests)} tests passed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(_run_standalone())

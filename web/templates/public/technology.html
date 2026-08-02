@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Technology{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>How it works</h1>
+      <p class="muted">
+        The models, the measured results, and the limitations that come with them.
+      </p>
+    </div>
+  </div>
+
+  <div class="grid grid--sidebar">
+    <div style="display:flex; flex-direction:column; gap:1rem">
+
+      <div class="card card--flush">
+        <div class="card__head"><h2>Pipeline</h2></div>
+        <div class="card__body">
+          <ol class="step-list">
+            <li>
+              <strong>Image intake</strong> — uploads are validated by decoding,
+              not by file extension, and stored under a generated name so a
+              client-supplied filename can never influence the path on disk.
+            </li>
+            <li>
+              <strong>Classification</strong> — a ResNet18 backbone, ImageNet
+              pretrained and fine-tuned in two stages: the head trains alone
+              first so its random weights do not corrupt the pretrained features,
+              then the whole network fine-tunes at a low learning rate.
+            </li>
+            <li>
+              <strong>Localisation</strong> — YOLOv8n fine-tuned from COCO weights
+              at 320 px, matched to the 200 px native resolution of the source
+              imagery rather than upscaling to the 640 px default.
+            </li>
+            <li>
+              <strong>Decision</strong> — predictions below the confidence
+              threshold become REVIEW rather than a class label; severity is
+              derived from localised defect area and region count.
+            </li>
+            <li>
+              <strong>Persistence</strong> — image, model output, confidence,
+              reviewer and timestamps are recorded for traceability.
+            </li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Data integrity</h2>
+        <p>
+          The first model trained for this system scored a <strong>perfect
+          score</strong> on its held-out test split. A perfect score is far more
+          often a bug than a result, so it was investigated rather than published.
+        </p>
+        <p>
+          An audit hashing every image two ways — exact file digest and a
+          perceptual hash for near-duplicates — found that the benchmark contains
+          duplicated surfaces, and that a naive random split had scattered copies
+          of the same surface across training and test. The model was being tested
+          partly on images it had already seen.
+        </p>
+        <p>
+          The split was rebuilt to cluster near-duplicates and assign whole
+          clusters to a single split. Held-out accuracy then settled at a genuine
+          <strong>98.5%</strong> instead of an inflated 100%. The audit runs in
+          continuous integration and fails the build if leakage ever reappears.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Measured performance</h2>
+        <p class="muted small">
+          On the held-out split of the NEU-DET benchmark, after the leakage fix.
+        </p>
+        <div class="grid grid--3" style="margin:.75rem 0">
+          <div class="stat">
+            <span class="stat__label">Classification accuracy</span>
+            <span class="stat__value">98.5%</span>
+          </div>
+          <div class="stat">
+            <span class="stat__label">Detection mAP@50</span>
+            <span class="stat__value">0.76</span>
+          </div>
+          <div class="stat">
+            <span class="stat__label">Defect classes</span>
+            <span class="stat__value">6</span>
+          </div>
+        </div>
+        <p class="muted small" style="margin:0">
+          Detection quality varies sharply by defect type: sharply-bounded defects
+          such as patches and scratches score above 0.9 mAP@50, while diffuse
+          crazing scores below 0.4. That gap is the empirical reason the
+          classifier runs alongside the detector rather than being replaced by it.
+        </p>
+      </div>
+    </div>
+
+    <aside style="display:flex; flex-direction:column; gap:1rem">
+      <div class="card">
+        <h3>Live model status</h3>
+        <dl class="kv" style="margin-top:.5rem">
+          <dt>Classifier</dt>
+          <dd>{{ 'online' if models.classifier else 'not installed' }}</dd>
+          <dt>Detector</dt>
+          <dd>{{ 'online' if models.detector else 'not installed' }}</dd>
+          <dt>Device</dt><dd>{{ models.device }}</dd>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h3>Known limitations</h3>
+        <ul class="muted small" style="padding-left:1.1rem; margin:0">
+          <li style="margin-bottom:.5rem">
+            <strong>No defect-free class.</strong> Every training image contains a
+            defect, so the classifier cannot certify a clean surface. PASS can
+            only come from the detector finding nothing.
+          </li>
+          <li style="margin-bottom:.5rem">
+            <strong>Single label per surface.</strong> Genuinely co-occurring
+            defects need a multi-label head.
+          </li>
+          <li style="margin-bottom:.5rem">
+            <strong>Benchmark, not plant data.</strong> Different lighting,
+            cameras or steel grades require recalibration.
+          </li>
+          <li style="margin-bottom:.5rem">
+            <strong>Severity is a placeholder.</strong> The area and count
+            thresholds are an engineering default, not a customer acceptance
+            specification.
+          </li>
+          <li>
+            <strong>Latency is single-image.</strong> True line-rate throughput
+            needs batching and an exported runtime.
+          </li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Stack</h3>
+        <p class="muted small" style="margin:0">
+          PyTorch · Ultralytics YOLOv8 · FastAPI · SQLAlchemy · SQLite ·
+          Jinja2. Passwords hashed with bcrypt; sessions are signed cookies with
+          the role re-read from the database on every request.
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+
+{% block content %}
+<div class="page page--narrow">
+  <div class="card" style="text-align:center; padding:2.5rem 1.5rem">
+    <div style="font-size:2.5rem; margin-bottom:.5rem">
+      {% if status_code == 403 %}🔒{% elif status_code == 404 %}🧭{% else %}⚠️{% endif %}
+    </div>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ message }}</p>
+
+    {% if status_code == 403 and user %}
+      <p class="muted small">
+        You are signed in as <strong>{{ user.full_name }}</strong>
+        (<span class="role-pill role-pill--{{ user.role.value }}">{{ user.role.label }}</span>).
+        If you need this access, ask an administrator to change your role.
+      </p>
+    {% endif %}
+
+    <div class="btn-row" style="justify-content:center; margin-top:1rem">
+      <a href="{{ '/dashboard' if user else '/' }}" class="btn btn--primary">
+        {{ 'Back to dashboard' if user else 'Back to home' }}
+      </a>
+      {% if not user %}
+        <a href="/login" class="btn btn--secondary">Sign in</a>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
