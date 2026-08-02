@@ -106,10 +106,18 @@ def validate_upload(filename: str, payload: bytes) -> Image.Image:
     is rejected regardless of its name.
     """
     suffix = Path(filename).suffix.lower()
-    if suffix not in settings.allowed_extensions:
+    # Obvious non-images are refused up front with a clear message. Anything that
+    # might be an image — including an unfamiliar or missing extension — falls
+    # through to the decode below, which is the real gate.
+    definitely_not_images = {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".csv", ".txt",
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".exe", ".dll", ".sh", ".bat",
+        ".mp4", ".mov", ".avi", ".mkv", ".mp3", ".wav", ".json", ".xml", ".html",
+    }
+    if suffix in definitely_not_images:
         raise ImageRejected(
-            f"{filename}: unsupported file type '{suffix or 'none'}'. "
-            f"Accepted: {', '.join(settings.allowed_extensions)}"
+            f"{filename}: '{suffix}' is not an image file. "
+            "Upload a photograph or scan of the steel surface."
         )
     if not payload:
         raise ImageRejected(f"{filename}: file is empty.")
@@ -131,13 +139,42 @@ def validate_upload(filename: str, payload: bytes) -> Image.Image:
     return image.convert("RGB")
 
 
-def _unique_name(original: str, suffix: str = "") -> str:
-    """Generate a collision-free storage name that keeps the extension.
+def _storage_extension(image: Image.Image) -> str:
+    """Pick a file extension from the image's *actual* decoded format.
 
-    The client-supplied filename is never used on disk: it could contain path
-    separators or collide with another operator's upload.
+    The client-supplied extension is never reused. Besides the path-traversal and
+    collision risks, it is not even reliable for writing: an operator can upload a
+    perfectly valid JPEG named ``surface.scan``, and asking Pillow to save to that
+    name raises "unknown file extension" — a 500 on a legitimate upload.
+
+    Falls back to ``.jpg`` when the format is unrecognised or has no registered
+    extension, because the bytes are re-encoded through Pillow in that case anyway.
     """
-    extension = Path(original).suffix.lower() or ".jpg"
+    fmt = (image.format or "").upper()
+    known = {
+        "JPEG": ".jpg",
+        "PNG": ".png",
+        "BMP": ".bmp",
+        "TIFF": ".tif",
+        "WEBP": ".webp",
+        "GIF": ".gif",
+        "PPM": ".ppm",
+        "TGA": ".tga",
+        "ICO": ".ico",
+        "JPEG2000": ".jp2",
+        "HEIF": ".heic",
+        "AVIF": ".avif",
+    }
+    return known.get(fmt, ".jpg")
+
+
+def _unique_name(extension: str, suffix: str = "") -> str:
+    """Generate a collision-free storage name.
+
+    The client filename never reaches the filesystem: it could contain path
+    separators, collide with another operator's upload, or carry an extension
+    Pillow cannot write.
+    """
     return f"{uuid.uuid4().hex}{suffix}{extension}"
 
 
@@ -154,8 +191,17 @@ def run_inspection(
     inspector = get_inspector()
     settings.ensure_directories()
 
-    stored_filename = _unique_name(filename)
-    image.save(settings.upload_dir / stored_filename, quality=92)
+    # Persist the original bytes verbatim where the format allows it: this is the
+    # evidence a quality record is built on, and re-encoding it would quietly
+    # change the pixels an auditor later inspects. Only formats Pillow cannot hand
+    # back unchanged get re-encoded to JPEG.
+    extension = _storage_extension(image)
+    stored_filename = _unique_name(extension)
+    destination = settings.upload_dir / stored_filename
+    try:
+        destination.write_bytes(payload)
+    except OSError:
+        image.save(destination, format="JPEG", quality=92)
 
     started = time.perf_counter()
     with _inference_lock:
@@ -170,8 +216,10 @@ def run_inspection(
 
     annotated_filename: Optional[str] = None
     if result.detections:
-        annotated_filename = _unique_name(filename, suffix="_annotated")
+        annotated_filename = _unique_name(".jpg", suffix="_annotated")
         overlay = draw_detections(image, result.detections, inspector.cfg.classes)
-        overlay.save(settings.annotated_dir / annotated_filename, quality=92)
+        overlay.save(
+            settings.annotated_dir / annotated_filename, format="JPEG", quality=92
+        )
 
     return result, stored_filename, annotated_filename, latency_ms

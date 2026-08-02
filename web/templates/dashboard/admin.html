@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+{% block title %}System overview{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>System overview</h1>
+      <p class="muted">
+        Accounts, access and platform health.
+        <span class="live-dot" title="Updating automatically"></span>
+        <span class="muted small" id="live-time"></span>
+      </p>
+    </div>
+    <div class="spacer"></div>
+    <a href="/admin/users" class="btn btn--primary">Manage users</a>
+  </div>
+
+  {% if metrics.locked %}
+    <div class="alert alert--error">
+      <strong>{{ metrics.locked }} account(s) locked</strong> after repeated failed
+      sign-ins. <a href="/admin/users">Review accounts →</a>
+    </div>
+  {% elif metrics.failed_logins > 5 %}
+    <div class="alert alert--warn">
+      {{ metrics.failed_logins }} failed sign-in attempts in the last 24 hours.
+      <a href="/admin/audit?action=login_failed">Inspect the audit log →</a>
+    </div>
+  {% endif %}
+
+  <div class="grid grid--4" style="margin-bottom:1rem">
+    <div class="card stat">
+      <span class="stat__label">Active accounts</span>
+      <span class="stat__value" data-live="users_active">{{ metrics.users_active }}</span>
+      <span class="stat__hint">{{ metrics.users_total }} total</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Inspections stored</span>
+      <span class="stat__value" data-live="inspections_total">
+        {{ metrics.inspections_total }}
+      </span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Failed sign-ins</span>
+      <span class="stat__value" data-live="failed_logins"
+            style="{% if metrics.failed_logins %}color:var(--review){% endif %}">
+        {{ metrics.failed_logins }}
+      </span>
+      <span class="stat__hint">last 24 hours</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Audit entries</span>
+      <span class="stat__value" data-live="audit_total">{{ metrics.audit_total }}</span>
+      <span class="stat__hint">append-only</span>
+    </div>
+  </div>
+
+  <div class="grid grid--sidebar">
+    <div class="card card--flush">
+      <div class="card__head">
+        <h2>Recent activity</h2>
+        <div class="spacer"></div>
+        <a href="/admin/audit" class="btn btn--secondary btn--sm">Full audit log</a>
+      </div>
+
+      {% if activity %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>When</th><th>Actor</th><th>Action</th><th>Detail</th></tr>
+          </thead>
+          <tbody>
+            {% for entry in activity %}
+            <tr>
+              <td class="muted small nowrap">{{ entry.timestamp | time_ago }}</td>
+              <td class="small">
+                {{ entry.user.username if entry.user else (entry.username or 'anonymous') }}
+              </td>
+              <td>
+                {% if entry.action in ['login_failed', 'verdict_overturned', 'user_deactivated'] %}
+                  <span class="badge badge--warn">{{ entry.action }}</span>
+                {% elif entry.action in ['login', 'verdict_confirmed', 'user_activated'] %}
+                  <span class="badge badge--pass">{{ entry.action }}</span>
+                {% else %}
+                  <span class="badge badge--neutral">{{ entry.action }}</span>
+                {% endif %}
+              </td>
+              <td class="muted small">{{ entry.detail or '—' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty">
+          <span class="empty__icon">🧾</span>
+          <p>No activity recorded yet.</p>
+        </div>
+      {% endif %}
+    </div>
+
+    <aside style="display:flex; flex-direction:column; gap:1rem">
+      <div class="card">
+        <h3>Accounts by role</h3>
+        <div class="bars" style="margin-top:.75rem">
+          {% set total = by_role.values() | sum %}
+          {% for role in Role %}
+            {% set count = by_role.get(role.value, 0) %}
+            <div class="bar__row">
+              <span class="bar__label">{{ role.label }}</span>
+              <span class="bar__track">
+                <span class="bar__fill"
+                      style="width: {{ (count / total * 100) | round(1) if total else 0 }}%"></span>
+              </span>
+              <span class="bar__value">{{ count }}</span>
+            </div>
+          {% endfor %}
+        </div>
+        <a href="/admin/users" class="btn btn--secondary btn--sm" style="margin-top:.75rem">
+          Manage accounts
+        </a>
+      </div>
+
+      <div class="card">
+        <h3>Analysis models</h3>
+        <dl class="kv" style="margin-top:.5rem">
+          <dt>Classifier</dt>
+          <dd>
+            {% if models.classifier %}
+              <span class="badge badge--pass">online</span>
+            {% else %}
+              <span class="badge badge--fail">missing</span>
+            {% endif %}
+          </dd>
+          <dt>Detector</dt>
+          <dd>
+            {% if models.detector %}
+              <span class="badge badge--pass">online</span>
+            {% else %}
+              <span class="badge badge--fail">missing</span>
+            {% endif %}
+          </dd>
+          <dt>Device</dt><dd class="mono">{{ models.device }}</dd>
+        </dl>
+        <a href="/admin/system" class="btn btn--secondary btn--sm" style="margin-top:.75rem">
+          System details
+        </a>
+      </div>
+
+      {% if signins %}
+      <div class="card">
+        <h3>Latest sign-ins</h3>
+        <div style="margin-top:.4rem">
+          {% for account in signins %}
+          <div style="padding:.35rem 0; border-bottom:1px solid var(--border)">
+            <strong class="small">{{ account.username }}</strong>
+            <span class="role-pill role-pill--{{ account.role.value }}">
+              {{ account.role.label }}
+            </span>
+            <div class="muted small">{{ account.last_login_at | time_ago }}</div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="/static/js/live.js?v={{ asset_version() }}" defer></script>
+{% endblock %}

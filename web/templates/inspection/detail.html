@@ -202,35 +202,7 @@
         </dl>
       </div>
 
-      <div class="card">
-        <h3>Pipeline applied</h3>
-        <ol class="small muted" style="padding-left:1.1rem; margin:.4rem 0 0">
-          <li>Image decoded and converted to RGB</li>
-          <li>Resized to {{ pipeline.classifier_input }}×{{ pipeline.classifier_input }},
-              {{ pipeline.normalisation }}</li>
-          <li>Classified by {{ pipeline.backbone }} over
-              {{ pipeline.classes | length }} classes</li>
-          <li>Localised by YOLOv8 at {{ pipeline.detector_input }}px,
-              confidence ≥ {{ pipeline.detector_conf }}</li>
-          <li>Decision bands: act ≥ {{ pipeline.high_confidence }},
-              review ≥ {{ pipeline.review_confidence }}</li>
-        </ol>
-        {% if not pipeline.defect_free_class %}
-          <p class="muted small" style="margin:.6rem 0 0">
-            No defect-free class is configured, so PASS can only come from the
-            detector finding no region.
-          </p>
-        {% endif %}
-      </div>
 
-      {% if inspection.severity == 'unlocalised' %}
-      <div class="alert alert--info small">
-        <strong>Classified but not localised.</strong>
-        The classifier is confident, yet no bounding box was drawn. This is
-        expected for whole-surface texture defects such as crazing, where there is
-        no single tight region to mark. Severity needs a human estimate.
-      </div>
-      {% endif %}
     </aside>
   </div>
 </div>

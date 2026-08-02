@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}Quality report{% endblock %}
+
+{% block head_extra %}
+<style>
+  /* Screen: a document-like sheet. Print: a clean A4 report with no chrome. */
+  .sheet {
+    max-width: 900px; margin: 1.5rem auto; padding: 2.5rem;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .sheet__head {
+    display: flex; justify-content: space-between; align-items: flex-start;
+    gap: 2rem; padding-bottom: 1.25rem; margin-bottom: 1.5rem;
+    border-bottom: 2px solid var(--accent);
+  }
+  .sheet__title h1 { margin: 0 0 .2rem; font-size: 1.55rem; }
+  .sheet__meta { text-align: right; font-size: .82rem; color: var(--text-muted); }
+  .sheet h2 {
+    font-size: 1rem; text-transform: uppercase; letter-spacing: .06em;
+    color: var(--text-muted); margin: 1.75rem 0 .6rem;
+    padding-bottom: .3rem; border-bottom: 1px solid var(--border);
+  }
+  .figures {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 1rem;
+  }
+  .figure__value { font-size: 1.5rem; font-weight: 700; }
+  .figure__label {
+    font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
+    color: var(--text-muted); font-weight: 650;
+  }
+  .sign-off {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem;
+    margin-top: 2.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border);
+  }
+  .sign-off__line {
+    margin-top: 2.25rem; border-bottom: 1px solid var(--text-muted);
+  }
+
+  @media print {
+    @page { size: A4; margin: 14mm; }
+    body { background: #fff; color: #000; }
+    .topbar, .footer, .no-print { display: none !important; }
+    .sheet {
+      max-width: none; margin: 0; padding: 0;
+      border: none; border-radius: 0; box-shadow: none;
+    }
+    table.data { font-size: 8.5pt; }
+    table.data th { background: #eee !important; color: #000 !important; }
+    tr { page-break-inside: avoid; }
+    h2 { page-break-after: avoid; }
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="no-print" style="max-width:900px; margin:1.25rem auto 0; padding:0 1.5rem">
+  <div class="btn-row">
+    <button type="button" class="btn btn--primary" onclick="window.print()">
+      Print / save as PDF
+    </button>
+    <a href="/reports/export.csv?start={{ start }}&end={{ end }}" class="btn btn--secondary">
+      Download CSV
+    </a>
+    <a href="/reports/export.json?start={{ start }}&end={{ end }}" class="btn btn--secondary">
+      Download JSON
+    </a>
+    <a href="/reports" class="btn btn--secondary">Back to analytics</a>
+  </div>
+</div>
+
+<div class="sheet">
+  <div class="sheet__head">
+    <div class="sheet__title">
+      <h1>Surface Quality Report</h1>
+      <p class="muted" style="margin:0">{{ settings.company_name }}</p>
+    </div>
+    <div class="sheet__meta">
+      <div><strong>Period</strong><br>{{ start }} to {{ end }}</div>
+      <div style="margin-top:.5rem">
+        <strong>Generated</strong><br>{{ generated_at | datetime('%d %b %Y %H:%M UTC') }}
+      </div>
+      <div style="margin-top:.5rem"><strong>By</strong><br>{{ user.full_name }}</div>
+    </div>
+  </div>
+
+  <h2>Summary</h2>
+  <div class="figures">
+    <div>
+      <div class="figure__value">{{ total }}</div>
+      <div class="figure__label">Surfaces inspected</div>
+    </div>
+    <div>
+      <div class="figure__value" style="color:var(--fail)">{{ verdict_counts.FAIL }}</div>
+      <div class="figure__label">Rejected</div>
+    </div>
+    <div>
+      <div class="figure__value" style="color:var(--pass)">{{ verdict_counts.PASS }}</div>
+      <div class="figure__label">Passed</div>
+    </div>
+    <div>
+      <div class="figure__value" style="color:var(--review)">{{ verdict_counts.REVIEW }}</div>
+      <div class="figure__label">Under review</div>
+    </div>
+    <div>
+      <div class="figure__value">
+        {{ (verdict_counts.FAIL / total) | percent if total else '—' }}
+      </div>
+      <div class="figure__label">Reject rate</div>
+    </div>
+  </div>
+
+  {% if total %}
+  <h2>Review activity</h2>
+  <table class="data">
+    <tbody>
+      <tr><td>Verdicts reviewed by a quality engineer</td>
+          <td class="right"><strong>{{ review.reviewed }}</strong></td></tr>
+      <tr><td>Model verdicts confirmed</td>
+          <td class="right"><strong>{{ review.reviewed - review.overturned }}</strong></td></tr>
+      <tr><td>Model verdicts overturned</td>
+          <td class="right"><strong>{{ review.overturned }}</strong></td></tr>
+      <tr><td>Agreement with the model</td>
+          <td class="right"><strong>
+            {% if review.agreement is not none %}{{ review.agreement | percent }}{% else %}—{% endif %}
+          </strong></td></tr>
+    </tbody>
+  </table>
+
+  <h2>Defect distribution</h2>
+  <table class="data">
+    <thead><tr><th>Defect category</th><th class="right">Count</th>
+               <th class="right">Share</th></tr></thead>
+    <tbody>
+      {% for name, count in distribution.items() %}
+      <tr>
+        <td>{{ name }}</td>
+        <td class="right">{{ count }}</td>
+        <td class="right">{{ (count / total) | percent }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Severity</h2>
+  <table class="data">
+    <thead><tr><th>Band</th><th class="right">Count</th></tr></thead>
+    <tbody>
+      {% for name, count in severity_mix.items() %}
+      <tr><td>{{ name }}</td><td class="right">{{ count }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2>Inspection record</h2>
+  <table class="data">
+    <thead>
+      <tr>
+        <th>#</th><th>Date</th><th>Surface</th><th>Defect</th>
+        <th class="right">Conf.</th><th>Result</th><th>Severity</th><th>Reviewer</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in rows %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td class="nowrap">{{ item.created_at | datetime('%d %b %H:%M') }}</td>
+        <td>{{ item.original_filename }}</td>
+        <td>{{ item.predicted_class or '—' }}</td>
+        <td class="right">
+          {{ item.confidence | percent(0) if item.confidence else '—' }}
+        </td>
+        <td>
+          {{ item.final_verdict.value }}
+          {% if item.was_overturned %}<br><small>(overturned)</small>{% endif %}
+        </td>
+        <td>{{ item.severity }}</td>
+        <td>{{ item.reviewed_by.username if item.reviewed_by else '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p class="muted">No inspections were recorded in this period.</p>
+  {% endif %}
+
+  <div class="sign-off">
+    <div>
+      <strong class="small">Quality engineer</strong>
+      <div class="sign-off__line"></div>
+      <p class="muted small" style="margin-top:.3rem">
+        {{ user.full_name }} — signature and date
+      </p>
+    </div>
+    <div>
+      <strong class="small">Approved by</strong>
+      <div class="sign-off__line"></div>
+      <p class="muted small" style="margin-top:.3rem">Name, signature and date</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

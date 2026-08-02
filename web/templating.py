@@ -96,6 +96,34 @@ def _asset_version() -> str:
     return str(int(newest))
 
 
+def pending_review_count() -> int:
+    """How many surfaces are waiting for a reviewer.
+
+    Called from the navigation so a QA Manager sees their queue depth on every
+    page. Opens its own short-lived session because the nav renders outside any
+    particular route's dependency scope; it is a single indexed COUNT, and it
+    returns 0 rather than raising if the table does not exist yet.
+    """
+    from sqlalchemy import func, select
+
+    from web.database import SessionLocal
+    from web.models import Inspection, Verdict
+
+    try:
+        with SessionLocal() as session:
+            return (
+                session.scalar(
+                    select(func.count(Inspection.id))
+                    .where(Inspection.review_verdict.is_(None))
+                    .where(Inspection.verdict.in_([Verdict.REVIEW, Verdict.FAIL]))
+                )
+                or 0
+            )
+    except Exception:
+        return 0
+
+
+templates.env.globals["pending_review_count"] = pending_review_count
 templates.env.globals["settings"] = settings
 templates.env.globals["Role"] = Role
 templates.env.globals["Verdict"] = Verdict

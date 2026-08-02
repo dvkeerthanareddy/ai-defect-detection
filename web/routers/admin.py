@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from web.database import get_session
 from web.models import AuditLog, Inspection, Role, User
 from web.security import hash_password, record_audit, require_admin
+from web.services.inference import models_available, pipeline_summary
 from web.templating import templates
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -311,5 +312,61 @@ def audit_log(
             "has_next": has_next,
             "actions": actions,
             "selected_action": action,
+        },
+    )
+
+
+@router.get("/system", response_class=HTMLResponse)
+def system_overview(
+    request: Request,
+    session: Session = Depends(get_session),
+    admin: User = Depends(require_admin),
+) -> HTMLResponse:
+    """Model, storage and configuration state — the administrator's health view."""
+    from web.config import settings
+
+    def _directory_size(path) -> tuple:
+        """Return (file count, megabytes) for a directory, tolerating absence."""
+        try:
+            files = [p for p in path.rglob("*") if p.is_file()]
+        except OSError:
+            return 0, 0.0
+        return len(files), sum(p.stat().st_size for p in files) / 1e6
+
+    upload_count, upload_mb = _directory_size(settings.upload_dir)
+    annotated_count, annotated_mb = _directory_size(settings.annotated_dir)
+
+    inspections = session.scalar(select(func.count(Inspection.id))) or 0
+    reviewed = (
+        session.scalar(
+            select(func.count(Inspection.id)).where(
+                Inspection.review_verdict.isnot(None)
+            )
+        )
+        or 0
+    )
+    avg_latency = session.scalar(select(func.avg(Inspection.latency_ms)))
+
+    return templates.TemplateResponse(
+        request,
+        "admin/system.html",
+        {
+            "user": admin,
+            "models": models_available(),
+            "pipeline": pipeline_summary(),
+            "storage": {
+                "uploads": upload_count,
+                "uploads_mb": upload_mb,
+                "annotated": annotated_count,
+                "annotated_mb": annotated_mb,
+            },
+            "stats": {
+                "inspections": inspections,
+                "reviewed": reviewed,
+                "unreviewed": inspections - reviewed,
+                "avg_latency": avg_latency,
+            },
+            "environment": settings.environment,
+            "is_production": settings.is_production,
         },
     )

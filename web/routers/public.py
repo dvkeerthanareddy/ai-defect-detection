@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Optional
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
@@ -112,6 +115,34 @@ CAPABILITIES = [
 ]
 
 
+SHOWCASE_MANIFEST = (
+    Path(__file__).resolve().parent.parent / "static" / "img" / "showcase" / "manifest.json"
+)
+
+
+@lru_cache(maxsize=1)
+def load_showcase() -> List[dict]:
+    """Read the before/after gallery written by scripts/make_showcase.py.
+
+    Cached because it is static once generated and the landing page is the most
+    requested route. Missing or malformed means the gallery simply does not
+    render — the page must not 500 because a decorative asset was never built.
+    """
+    if not SHOWCASE_MANIFEST.exists():
+        return []
+    try:
+        with open(SHOWCASE_MANIFEST, "r", encoding="utf-8") as fh:
+            entries = json.load(fh)
+    except (json.JSONDecodeError, OSError):
+        return []
+
+    return [
+        entry
+        for entry in entries
+        if isinstance(entry, dict) and entry.get("before") and entry.get("after")
+    ]
+
+
 @router.get("/", response_class=HTMLResponse)
 def home(
     request: Request,
@@ -138,6 +169,7 @@ def home(
             "user": user,
             "capabilities": CAPABILITIES,
             "defects": DEFECT_CATALOGUE,
+            "showcase": load_showcase(),
             "stats": {
                 "inspections": total_inspections,
                 "defects": defects_found,

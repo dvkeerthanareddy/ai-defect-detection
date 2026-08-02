@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Review queue{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>Review queue</h1>
+      <p class="muted">
+        Surfaces awaiting a quality decision, oldest first.
+      </p>
+    </div>
+    <div class="spacer"></div>
+    <a href="/reports" class="btn btn--secondary">Analytics</a>
+  </div>
+
+  {% if request.query_params.get('flash') %}
+    <div class="alert alert--success">{{ request.query_params.get('flash') }}</div>
+  {% endif %}
+
+  <div class="grid grid--4" style="margin-bottom:1rem">
+    <div class="card stat">
+      <span class="stat__label">Awaiting review</span>
+      <span class="stat__value">{{ summary.pending }}</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Need judgement</span>
+      <span class="stat__value" style="color:var(--review)">{{ summary.uncertain }}</span>
+      <span class="stat__hint">model was uncertain</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Longest wait</span>
+      <span class="stat__value">
+        {% if summary.waiting_hours is not none %}
+          {{ '%.0f' | format(summary.waiting_hours) }} h
+        {% else %}—{% endif %}
+      </span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">You reviewed</span>
+      <span class="stat__value">{{ summary.reviewed_today }}</span>
+      <span class="stat__hint">last 24 hours</span>
+    </div>
+  </div>
+
+  <form method="get" action="/review" class="filter-bar">
+    <div class="field">
+      <label for="band">Confidence band</label>
+      <select id="band" name="band" onchange="this.form.submit()">
+        <option value="">All</option>
+        <option value="high" {% if filters.band == 'high' %}selected{% endif %}>High</option>
+        <option value="medium" {% if filters.band == 'medium' %}selected{% endif %}>Medium</option>
+        <option value="low" {% if filters.band == 'low' %}selected{% endif %}>Low</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="defect">Defect</label>
+      <select id="defect" name="defect" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for name in defect_classes %}
+          <option value="{{ name }}" {% if filters.defect == name %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <a href="/review" class="btn btn--secondary">Reset</a>
+  </form>
+
+  {% if queue %}
+  <form method="post" action="/review/bulk">
+    <div class="card card--flush">
+      <div class="card__head">
+        <h2>{{ summary.pending }} waiting</h2>
+        <div class="spacer"></div>
+        <button type="submit" class="btn btn--success btn--sm"
+                data-confirm="Confirm the model's verdict on every selected surface?">
+          Confirm selected
+        </button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th style="width:34px">
+                <input type="checkbox" id="select-all" aria-label="Select all">
+              </th>
+              <th></th><th>Surface</th><th>Defect</th><th>Confidence</th>
+              <th>Model verdict</th><th>Severity</th><th>Waiting</th><th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in queue %}
+            <tr>
+              <td>
+                <input type="checkbox" name="inspection_ids" value="{{ item.id }}"
+                       class="row-select" aria-label="Select {{ item.original_filename }}">
+              </td>
+              <td>
+                <a href="/inspection/{{ item.id }}">
+                  <img class="thumb" loading="lazy"
+                       src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}"
+                       alt="">
+                </a>
+              </td>
+              <td>
+                <a href="/inspection/{{ item.id }}">{{ item.original_filename }}</a>
+                <div class="muted small">{{ item.created_by.username }}</div>
+              </td>
+              <td>{{ item.predicted_class or '—' }}</td>
+              <td>
+                {{ item.confidence | percent if item.confidence else '—' }}
+                {% if item.confidence_band %}
+                  <div>
+                    <span class="badge {% if item.confidence_band == 'high' %}badge--pass{% elif item.confidence_band == 'medium' %}badge--warn{% else %}badge--neutral{% endif %}">
+                      {{ item.confidence_band }}
+                    </span>
+                  </div>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ item.verdict | verdict_class }}">{{ item.verdict.value }}</span>
+              </td>
+              <td>
+                <span class="badge {{ item.severity | severity_class }}">{{ item.severity }}</span>
+              </td>
+              <td class="muted small nowrap">{{ item.created_at | time_ago }}</td>
+              <td class="right">
+                <a href="/inspection/{{ item.id }}" class="btn btn--primary btn--sm">Open</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pagination">
+        {% set qs = 'band=' ~ filters.band ~ '&defect=' ~ filters.defect %}
+        {% if page > 1 %}
+          <a class="btn btn--secondary btn--sm" href="/review?{{ qs }}&page={{ page - 1 }}">← Previous</a>
+        {% endif %}
+        <span class="muted small">Page {{ page }}</span>
+        {% if has_next %}
+          <a class="btn btn--secondary btn--sm" href="/review?{{ qs }}&page={{ page + 1 }}">Next →</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <p class="muted small" style="margin-top:.75rem">
+      Bulk action confirms the model's own verdict only. To overturn a verdict,
+      open the surface and decide with the image in view.
+    </p>
+  </form>
+  {% else %}
+    <div class="card empty">
+      <span class="empty__icon">✅</span>
+      <p>Nothing is waiting for review.</p>
+      <a href="/inspection" class="btn btn--secondary btn--sm">Browse all inspections</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Header checkbox toggles every row on the current page.
+  (function () {
+    const all = document.getElementById("select-all");
+    if (!all) return;
+    all.addEventListener("change", () => {
+      document.querySelectorAll(".row-select").forEach((box) => {
+        box.checked = all.checked;
+      });
+    });
+  })();
+</script>
+{% endblock %}

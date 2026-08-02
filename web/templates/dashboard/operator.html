@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}My inspections{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>Good to see you, {{ user.full_name.split()[0] }}</h1>
+      <p class="muted">
+        Inspect a surface, and check what you have run today.
+        <span class="live-dot" title="Updating automatically"></span>
+        <span class="muted small" id="live-time"></span>
+      </p>
+    </div>
+    <div class="spacer"></div>
+    <a href="/inspection/new" class="btn btn--primary btn--lg">Inspect a surface</a>
+  </div>
+
+  {% if not models.classifier and not models.detector %}
+    <div class="alert alert--warn">
+      Inspection is unavailable — the analysis models are not installed. Contact
+      your administrator.
+    </div>
+  {% endif %}
+
+  <div class="grid grid--4" style="margin-bottom:1rem">
+    <div class="card stat">
+      <span class="stat__label">Inspected today</span>
+      <span class="stat__value" data-live="today">{{ metrics.today }}</span>
+      <span class="stat__hint">{{ metrics.total }} all time</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Defect rate</span>
+      <span class="stat__value" data-live="fail_rate" data-live-format="percent">
+        {{ metrics.fail_rate | percent }}
+      </span>
+      <span class="stat__hint">your last 7 days</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">Sent to QA</span>
+      <span class="stat__value" data-live="awaiting">{{ metrics.awaiting }}</span>
+      <span class="stat__hint">awaiting a decision</span>
+    </div>
+    <div class="card stat">
+      <span class="stat__label">This week</span>
+      <span class="stat__value">{{ metrics.week_total }}</span>
+      <span class="stat__hint">surfaces inspected</span>
+    </div>
+  </div>
+
+  <div class="grid grid--sidebar">
+    <div class="card card--flush">
+      <div class="card__head">
+        <h2>Your recent inspections</h2>
+        <div class="spacer"></div>
+        <a href="/inspection" class="btn btn--secondary btn--sm">View all</a>
+      </div>
+
+      {% if recent %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th></th><th>Surface</th><th>Defect</th><th>Result</th>
+                <th>Severity</th><th>When</th></tr>
+          </thead>
+          <tbody>
+            {% for item in recent %}
+            <tr>
+              <td>
+                <a href="/inspection/{{ item.id }}">
+                  <img class="thumb" loading="lazy"
+                       src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}"
+                       alt="">
+                </a>
+              </td>
+              <td><a href="/inspection/{{ item.id }}">{{ item.original_filename }}</a></td>
+              <td>
+                {{ item.predicted_class or '—' }}
+                {% if item.confidence %}
+                  <div class="muted small">{{ item.confidence | percent }}</div>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ item.final_verdict | verdict_class }}">
+                  {{ item.final_verdict.value }}
+                </span>
+                {% if item.is_reviewed %}
+                  <div class="muted small">QA reviewed</div>
+                {% endif %}
+              </td>
+              <td>
+                <span class="badge {{ item.severity | severity_class }}">{{ item.severity }}</span>
+              </td>
+              <td class="muted small nowrap">{{ item.created_at | time_ago }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+        <div class="empty">
+          <span class="empty__icon">📷</span>
+          <p>You have not inspected anything yet.</p>
+          <a href="/inspection/new" class="btn btn--primary btn--sm">Inspect your first surface</a>
+        </div>
+      {% endif %}
+    </div>
+
+    <aside style="display:flex; flex-direction:column; gap:1rem">
+      <div class="card">
+        <h3>Your results this week</h3>
+        {% set week = verdicts.PASS + verdicts.FAIL + verdicts.REVIEW %}
+        {% if week %}
+        <div class="bars" style="margin-top:.75rem">
+          {% for name, count in [('PASS', verdicts.PASS), ('FAIL', verdicts.FAIL), ('REVIEW', verdicts.REVIEW)] %}
+          <div class="bar__row">
+            <span class="bar__label">{{ name }}</span>
+            <span class="bar__track">
+              <span class="bar__fill bar__fill--{{ name | lower }}"
+                    style="width: {{ (count / week * 100) | round(1) }}%"></span>
+            </span>
+            <span class="bar__value">{{ count }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+          <p class="muted small">Nothing inspected in the last 7 days.</p>
+        {% endif %}
+      </div>
+
+      {% if distribution %}
+      <div class="card">
+        <h3>Defects you found</h3>
+        {% set top = distribution.values() | max %}
+        <div class="bars" style="margin-top:.75rem">
+          {% for name, count in distribution.items() %}
+          <div class="bar__row">
+            <span class="bar__label" title="{{ name }}">{{ name }}</span>
+            <span class="bar__track">
+              <span class="bar__fill" style="width: {{ (count / top * 100) | round(1) }}%"></span>
+            </span>
+            <span class="bar__value">{{ count }}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+
+      {% if batches %}
+      <div class="card">
+        <h3>Recent batches</h3>
+        <div style="margin-top:.5rem">
+          {% for batch in batches %}
+            <div style="padding:.4rem 0; border-bottom:1px solid var(--border)">
+              <a href="/inspection/batch/{{ batch.id }}">{{ batch.reference }}</a>
+              <div class="muted small">
+                {{ batch.inspections | length }} surfaces ·
+                {{ batch.created_at | time_ago }}
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+  <script src="/static/js/live.js?v={{ asset_version() }}" defer></script>
+{% endblock %}

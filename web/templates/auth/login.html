@@ -33,11 +33,10 @@
     {# Demo accounts are listed only outside production so a reviewer can try the
        role separation without being handed credentials out of band. #}
     {% if not settings.is_production %}
-    <div class="demo-creds">
-      <strong>Demo accounts</strong>
-      <p class="muted" style="margin:.2rem 0 0">
-        Seeded by <code>python -m web.seed</code>. Each role sees a different
-        system.
+    <details class="demo-creds">
+      <summary><strong>Demo access</strong></summary>
+      <p class="muted" style="margin:.35rem 0 0">
+        Each role sees a different system.
       </p>
       <table>
         <tr>
@@ -56,7 +55,7 @@
           <td><span class="role-pill role-pill--operator">Operator</span></td>
         </tr>
       </table>
-    </div>
+    </details>
     {% endif %}
   </div>
 </div>

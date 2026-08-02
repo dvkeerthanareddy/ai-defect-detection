@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
@@ -268,5 +269,154 @@ def export_csv(
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/print", response_class=HTMLResponse)
+def printable_report(
+    request: Request,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    session: Session = Depends(get_session),
+    user: User = Depends(require_reviewer),
+) -> HTMLResponse:
+    """A print-ready quality report.
+
+    Rendered as HTML with a print stylesheet rather than generated as a PDF: the
+    browser's own "Save as PDF" produces a correct, selectable, accessible
+    document with no extra dependency, and the same page can simply be printed.
+    """
+    now = utcnow()
+    start_dt = _parse_date(start, now - timedelta(days=30))
+    end_dt = _parse_date(end, now) + timedelta(days=1)
+    window = (Inspection.created_at >= start_dt, Inspection.created_at < end_dt)
+
+    rows = list(
+        session.scalars(
+            select(Inspection).where(*window).order_by(Inspection.created_at)
+        )
+    )
+
+    verdict_counts: Dict[str, int] = {v.value: 0 for v in Verdict}
+    distribution: Dict[str, int] = {}
+    severity_mix: Dict[str, int] = {}
+    reviewed = overturned = 0
+
+    for item in rows:
+        verdict_counts[item.final_verdict.value] += 1
+        if item.predicted_class:
+            distribution[item.predicted_class] = (
+                distribution.get(item.predicted_class, 0) + 1
+            )
+        severity_mix[item.severity] = severity_mix.get(item.severity, 0) + 1
+        if item.is_reviewed:
+            reviewed += 1
+            if item.was_overturned:
+                overturned += 1
+
+    record_audit(
+        session,
+        "report_generated",
+        user=user,
+        detail=f"printable, {len(rows)} row(s), {start_dt:%Y-%m-%d} to {end_dt:%Y-%m-%d}",
+        request=request,
+    )
+    session.commit()
+
+    return templates.TemplateResponse(
+        request,
+        "reports/print.html",
+        {
+            "user": user,
+            "generated_at": now,
+            "start": start_dt.strftime("%Y-%m-%d"),
+            "end": (end_dt - timedelta(days=1)).strftime("%Y-%m-%d"),
+            "rows": rows,
+            "total": len(rows),
+            "verdict_counts": verdict_counts,
+            "distribution": dict(sorted(distribution.items(), key=lambda kv: -kv[1])),
+            "severity_mix": dict(sorted(severity_mix.items(), key=lambda kv: -kv[1])),
+            "review": {
+                "reviewed": reviewed,
+                "overturned": overturned,
+                "agreement": ((reviewed - overturned) / reviewed) if reviewed else None,
+            },
+        },
+    )
+
+
+@router.get("/export.json")
+def export_json(
+    request: Request,
+    start: Optional[str] = None,
+    end: Optional[str] = None,
+    session: Session = Depends(get_session),
+    user: User = Depends(require_reviewer),
+) -> StreamingResponse:
+    """Machine-readable export, for a MES or quality database to ingest."""
+    now = utcnow()
+    start_dt = _parse_date(start, now - timedelta(days=30))
+    end_dt = _parse_date(end, now) + timedelta(days=1)
+
+    rows = list(
+        session.scalars(
+            select(Inspection)
+            .where(Inspection.created_at >= start_dt, Inspection.created_at < end_dt)
+            .order_by(Inspection.created_at)
+        )
+    )
+
+    payload = {
+        "generated_at": now.isoformat(),
+        "generated_by": user.username,
+        "period": {"from": start_dt.isoformat(), "to": end_dt.isoformat()},
+        "count": len(rows),
+        "inspections": [
+            {
+                "id": item.id,
+                "timestamp": item.created_at.isoformat() if item.created_at else None,
+                "image": item.original_filename,
+                "operator": item.created_by.username if item.created_by else None,
+                "batch": item.batch.reference if item.batch else None,
+                "model": {
+                    "verdict": item.verdict.value,
+                    "defect_class": item.predicted_class,
+                    "confidence": item.confidence,
+                    "confidence_band": item.confidence_band,
+                    "regions": item.detection_count,
+                    "area_fraction": item.defect_area_fraction,
+                    "latency_ms": item.latency_ms,
+                    "reason": item.decision_reason,
+                },
+                "review": {
+                    "verdict": item.review_verdict.value if item.review_verdict else None,
+                    "overturned": item.was_overturned,
+                    "reviewer": item.reviewed_by.username if item.reviewed_by else None,
+                    "reviewed_at": (
+                        item.reviewed_at.isoformat() if item.reviewed_at else None
+                    ),
+                    "notes": item.review_notes,
+                },
+                "final_verdict": item.final_verdict.value,
+                "severity": item.severity,
+            }
+            for item in rows
+        ],
+    }
+
+    record_audit(
+        session,
+        "report_exported",
+        user=user,
+        detail=f"json, {len(rows)} row(s)",
+        request=request,
+    )
+    session.commit()
+
+    filename = f"inspections_{start_dt:%Y%m%d}_{end_dt:%Y%m%d}.json"
+    return StreamingResponse(
+        iter([json.dumps(payload, indent=2)]),
+        media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

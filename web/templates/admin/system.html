@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}System{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page__head">
+    <div>
+      <h1>System</h1>
+      <p class="muted">Analysis models, storage and the settings in force.</p>
+    </div>
+  </div>
+
+  {% if not is_production %}
+    <div class="alert alert--warn">
+      Running in <strong>{{ environment }}</strong> mode. Before exposing this
+      platform outside the plant network, set a random <code>SECRET_KEY</code> and
+      run with <code>APP_ENV=production</code>.
+    </div>
+  {% endif %}
+
+  <div class="grid grid--2">
+    <div class="card">
+      <h2>Analysis models</h2>
+      <dl class="kv" style="margin-top:.6rem">
+        <dt>Classification</dt>
+        <dd>
+          {% if models.classifier %}
+            <span class="badge badge--pass">online</span>
+          {% else %}
+            <span class="badge badge--fail">not installed</span>
+          {% endif %}
+        </dd>
+        <dt>Backbone</dt><dd class="mono">{{ pipeline.backbone }}</dd>
+        <dt>Input size</dt><dd>{{ pipeline.classifier_input }}px</dd>
+
+        <dt>Localisation</dt>
+        <dd>
+          {% if models.detector %}
+            <span class="badge badge--pass">online</span>
+          {% else %}
+            <span class="badge badge--fail">not installed</span>
+          {% endif %}
+        </dd>
+        <dt>Input size</dt><dd>{{ pipeline.detector_input }}px</dd>
+
+        <dt>Device</dt><dd class="mono">{{ models.device }}</dd>
+        <dt>Classes</dt><dd>{{ pipeline.classes | length }}</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>Decision thresholds</h2>
+      <dl class="kv" style="margin-top:.6rem">
+        <dt>Act automatically</dt>
+        <dd>confidence ≥ {{ pipeline.high_confidence }}</dd>
+        <dt>Send for review</dt>
+        <dd>confidence ≥ {{ pipeline.review_confidence }}</dd>
+        <dt>Detector minimum</dt>
+        <dd>{{ pipeline.detector_conf }}</dd>
+        <dt>Defect-free class</dt>
+        <dd>{{ pipeline.defect_free_class or 'not configured' }}</dd>
+      </dl>
+      <p class="muted small" style="margin-top:.6rem">
+        Changed in <code>configs/config.yaml</code> and applied on restart.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Inspection volume</h2>
+      <dl class="kv" style="margin-top:.6rem">
+        <dt>Total inspections</dt><dd>{{ stats.inspections }}</dd>
+        <dt>Reviewed</dt><dd>{{ stats.reviewed }}</dd>
+        <dt>Not yet reviewed</dt><dd>{{ stats.unreviewed }}</dd>
+        <dt>Mean inference time</dt>
+        <dd>
+          {% if stats.avg_latency %}{{ '%.0f' | format(stats.avg_latency) }} ms{% else %}—{% endif %}
+        </dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>Image storage</h2>
+      <dl class="kv" style="margin-top:.6rem">
+        <dt>Uploaded surfaces</dt>
+        <dd>{{ storage.uploads }} files · {{ '%.1f' | format(storage.uploads_mb) }} MB</dd>
+        <dt>Annotated overlays</dt>
+        <dd>{{ storage.annotated }} files · {{ '%.1f' | format(storage.annotated_mb) }} MB</dd>
+        <dt>Total</dt>
+        <dd>{{ '%.1f' | format(storage.uploads_mb + storage.annotated_mb) }} MB</dd>
+      </dl>
+      <p class="muted small" style="margin-top:.6rem">
+        Images are served through an authorising route, never as public static
+        files.
+      </p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:1rem">
+    <h2>Defect categories in service</h2>
+    <div class="btn-row" style="margin-top:.6rem">
+      {% for name in pipeline.classes %}
+        <span class="badge badge--info badge--lg">{{ name }}</span>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}

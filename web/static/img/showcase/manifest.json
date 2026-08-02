@@ -1,0 +1,74 @@
+[
+  {
+    "defect": "scratches",
+    "blurb": "Linear mechanical damage \u2014 sharply bounded, detector excels",
+    "before": "/static/img/showcase/scratches_before.jpg",
+    "after": "/static/img/showcase/scratches_after.jpg",
+    "predicted": "scratches",
+    "confidence": 0.9439,
+    "regions": 3,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "scratches_10.jpg"
+  },
+  {
+    "defect": "patches",
+    "blurb": "Irregular discoloured regions \u2014 highest detection score",
+    "before": "/static/img/showcase/patches_before.jpg",
+    "after": "/static/img/showcase/patches_after.jpg",
+    "predicted": "patches",
+    "confidence": 0.9457,
+    "regions": 4,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "patches_104.jpg"
+  },
+  {
+    "defect": "inclusion",
+    "blurb": "Non-metallic material rolled into the surface",
+    "before": "/static/img/showcase/inclusion_before.jpg",
+    "after": "/static/img/showcase/inclusion_after.jpg",
+    "predicted": "inclusion",
+    "confidence": 0.9806,
+    "regions": 5,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "inclusion_10.jpg"
+  },
+  {
+    "defect": "pitted_surface",
+    "blurb": "Clusters of small corrosion cavities",
+    "before": "/static/img/showcase/pitted_surface_before.jpg",
+    "after": "/static/img/showcase/pitted_surface_after.jpg",
+    "predicted": "pitted_surface",
+    "confidence": 0.958,
+    "regions": 2,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "pitted_surface_1.jpg"
+  },
+  {
+    "defect": "rolled-in_scale",
+    "blurb": "Oxide scale pressed into the strip",
+    "before": "/static/img/showcase/rolled-in_scale_before.jpg",
+    "after": "/static/img/showcase/rolled-in_scale_after.jpg",
+    "predicted": "rolled-in_scale",
+    "confidence": 0.9779,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "rolled-in_scale_100.jpg"
+  },
+  {
+    "defect": "crazing",
+    "blurb": "Diffuse crack network \u2014 classifier leads, boxes are sparse",
+    "before": "/static/img/showcase/crazing_before.jpg",
+    "after": "/static/img/showcase/crazing_after.jpg",
+    "predicted": "crazing",
+    "confidence": 0.9766,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "crazing_134.jpg"
+  }
+]

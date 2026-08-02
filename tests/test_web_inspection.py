@@ -189,15 +189,53 @@ def test_malformed_upload_is_rejected_cleanly():
 
 
 @requires_models
-def test_oversized_declared_extension_is_rejected():
+def test_non_image_document_is_rejected():
+    """A document type is refused up front with a readable message."""
     client = _client(OPERATOR)
     response = client.post(
         "/inspection/new",
-        files={"files": ("notes.txt", b"plain text", "text/plain")},
+        files={"files": ("spec.pdf", b"%PDF-1.4 fake", "application/pdf")},
         data={"confidence": "0.25"},
     )
     assert response.status_code == 400
-    assert "unsupported file type" in response.text
+    assert "is not an image file" in response.text
+
+
+@requires_models
+def test_any_decodable_image_format_is_accepted():
+    """Upload support is decided by decoding, not by the file extension.
+
+    A PNG, a WEBP and a BMP must all inspect successfully, and so must a real
+    image carrying an extension the app has never heard of — because the operator
+    on the line should not have to convert a file before inspecting it.
+    """
+    from io import BytesIO
+
+    from PIL import Image
+
+    source = Image.open(_sample("scratches")).convert("RGB")
+    client = _client(OPERATOR)
+
+    for filename, pil_format in [
+        ("surface.png", "PNG"),
+        ("surface.webp", "WEBP"),
+        ("surface.bmp", "BMP"),
+        ("surface.tiff", "TIFF"),
+        ("surface.unknownext", "JPEG"),   # valid image, unfamiliar extension
+    ]:
+        buffer = BytesIO()
+        source.save(buffer, format=pil_format)
+        response = client.post(
+            "/inspection/new",
+            files={"files": (filename, buffer.getvalue(), "application/octet-stream")},
+            data={"confidence": "0.25"},
+        )
+        assert response.status_code == 303, f"{filename} should be accepted"
+
+        inspection_id = int(response.headers["location"].rsplit("/", 1)[1])
+        with SessionLocal() as session:
+            item = session.get(Inspection, inspection_id)
+            assert item.predicted_class == "scratches", filename
 
 
 @requires_models

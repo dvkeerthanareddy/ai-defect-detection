@@ -44,9 +44,23 @@ class Settings:
     upload_dir: Path = ROOT / "web" / "data" / "uploads"
     annotated_dir: Path = ROOT / "web" / "data" / "annotated"
 
-    max_upload_bytes: int = 10 * 1024 * 1024  # 10 MB per image
-    max_batch_files: int = 50
-    allowed_extensions: tuple = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff")
+    max_upload_bytes: int = 25 * 1024 * 1024  # 25 MB per image
+    max_batch_files: int = 100
+
+    # Every still-image format Pillow can decode on a normal install. The
+    # extension list is only used for the file picker and a friendly early
+    # error — acceptance is ultimately decided by decoding the bytes, so a
+    # correctly-named file that is not an image is still rejected, and an
+    # oddly-named file that *is* an image is still accepted.
+    allowed_extensions: tuple = (
+        ".jpg", ".jpeg", ".jpe", ".jfif",
+        ".png", ".bmp", ".dib",
+        ".tif", ".tiff",
+        ".webp", ".gif",
+        ".ppm", ".pgm", ".pbm", ".pnm",
+        ".tga", ".ico", ".jp2", ".j2k",
+        ".heic", ".heif", ".avif",
+    )
 
     @property
     def is_production(self) -> bool:

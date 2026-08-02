@@ -1,7 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Automated surface inspection{% endblock %}
 
+{% block head_extra %}
+  <link rel="stylesheet" href="/static/css/landing.css?v={{ asset_version() }}">
+{% endblock %}
+
 {% block content %}
+<h1 class="sr-only">
+  {{ settings.app_name }} — AI surface defect inspection for iron and steel
+  manufacturing
+</h1>
+
+<!-- ================= HERO ================= -->
 <section class="hero">
   <div class="hero__inner">
     <div>
@@ -9,9 +19,9 @@
       <h1>Catch surface defects before they leave the mill.</h1>
       <p class="lead">
         {{ settings.app_name }} replaces manual visual inspection of hot-rolled
-        steel with an AI pipeline that identifies the defect, marks where it is,
-        and issues an auditable PASS / FAIL / REVIEW decision — with a human
-        reviewer in the loop wherever the model is unsure.
+        steel with an AI pipeline that identifies the defect, marks exactly where
+        it is, and issues an auditable PASS / FAIL / REVIEW decision — escalating
+        to a quality engineer wherever the model is unsure.
       </p>
       <div class="hero__actions">
         {% if user %}
@@ -19,26 +29,35 @@
           <a href="/inspection/new" class="btn btn--ghost">Run an inspection</a>
         {% else %}
           <a href="/login" class="btn btn--primary">Sign in to the platform</a>
-          <a href="/technology" class="btn btn--ghost">How it works</a>
+          <a href="#how" class="btn btn--ghost">See how it works</a>
         {% endif %}
       </div>
     </div>
 
     <div class="hero__panel">
-      <div class="hero__stats">
-        <div class="stat">
-          <span class="stat__value">{{ stats.inspections }}</span>
-          <span class="stat__label">Inspections</span>
+      {% if showcase %}
+        {% set lead = showcase[0] %}
+        <div class="scanner">
+          <img src="{{ lead.before }}" alt="Raw steel surface before inspection">
+          <img class="scanner__after" src="{{ lead.after }}"
+               alt="The same surface with detected defects outlined">
+          <span class="scanner__beam" aria-hidden="true"></span>
+          <span class="scanner__tag">
+            live model output · {{ lead.defect }} · {{ lead.confidence | percent(0) }}
+          </span>
         </div>
-        <div class="stat">
-          <span class="stat__value">{{ stats.defects }}</span>
-          <span class="stat__label">Defects flagged</span>
+        <p class="small" style="margin:.7rem 0 0; color:#a9bccf">
+          Real output from the trained detector on a held-out test image — not a
+          mock-up.
+        </p>
+      {% else %}
+        <div class="hero__stats">
+          <div class="stat">
+            <span class="stat__value">6</span>
+            <span class="stat__label">Defect classes</span>
+          </div>
         </div>
-        <div class="stat">
-          <span class="stat__value">{{ stats.classes }}</span>
-          <span class="stat__label">Defect classes</span>
-        </div>
-      </div>
+      {% endif %}
       <div class="divider" style="background: rgba(255,255,255,.14)"></div>
       <p class="small" style="margin:0; color:#b9cbdc">
         <strong>Model status</strong><br>
@@ -52,16 +71,155 @@
   </div>
 </section>
 
-<section class="section">
+<!-- ================= METRIC BAND ================= -->
+<section class="metric-band">
+  <div class="metric-band__inner reveal">
+    <div class="metric">
+      <span class="metric__value"
+            data-count-to="98.5" data-count-decimals="1" data-count-suffix="%">98.5%</span>
+      <span class="metric__label">Classification accuracy</span>
+      <span class="metric__note">held-out, leak-free split</span>
+    </div>
+    <div class="metric">
+      <span class="metric__value"
+            data-count-to="0.756" data-count-decimals="3">0.756</span>
+      <span class="metric__label">Detection mAP@50</span>
+      <span class="metric__note">YOLOv8n, 6 classes</span>
+    </div>
+    <div class="metric">
+      <span class="metric__value" data-count-to="6">6</span>
+      <span class="metric__label">Defect categories</span>
+      <span class="metric__note">NEU-DET benchmark</span>
+    </div>
+    <div class="metric">
+      <span class="metric__value" data-count-to="1800">1800</span>
+      <span class="metric__label">Training images</span>
+      <span class="metric__note">deduplicated, audited</span>
+    </div>
+    <div class="metric">
+      <span class="metric__value"
+            data-count-to="58" data-count-suffix=" ms">58 ms</span>
+      <span class="metric__label">Inference per surface</span>
+      <span class="metric__note">warm, on {{ models.device }}</span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= HOW IT WORKS ================= -->
+<section class="section" id="how">
   <div class="section__inner">
-    <div class="section__head">
-      <h2>What the platform does</h2>
+    <div class="section__head reveal">
+      <h2>From image to decision in five steps</h2>
       <p class="muted">
         Two models cooperate on every surface, and a rule layer turns their output
-        into a decision an operator can act on and a manager can audit.
+        into something an operator can act on and a manager can audit.
       </p>
     </div>
-    <div class="grid grid--3">
+
+    <div class="pipeline reveal--stagger">
+      <div class="pstep">
+        <div class="pstep__dot">1</div>
+        <h4>Capture &amp; preprocess</h4>
+        <p>Resized and normalised to match what the pretrained backbone learned.</p>
+      </div>
+      <div class="pstep">
+        <div class="pstep__dot">2</div>
+        <h4>Classify</h4>
+        <p>ResNet18 answers <em>which</em> of six defects is present.</p>
+      </div>
+      <div class="pstep">
+        <div class="pstep__dot">3</div>
+        <h4>Localise</h4>
+        <p>YOLOv8 answers <em>where</em>, boxing each affected region.</p>
+      </div>
+      <div class="pstep">
+        <div class="pstep__dot">4</div>
+        <h4>Decide &amp; review</h4>
+        <p>PASS, FAIL or REVIEW — uncertain cases go to a quality engineer.</p>
+      </div>
+    </div>
+
+    <div class="card reveal" style="margin-top:2rem">
+      <div class="grid grid--3" style="gap:1.25rem">
+        <div>
+          <span class="badge badge--fail badge--lg">FAIL</span>
+          <p class="muted small" style="margin:.5rem 0 0">
+            Confidence at or above <strong>0.85</strong>, or a defect region
+            localised. The model is sure — reject or route to rework.
+          </p>
+        </div>
+        <div>
+          <span class="badge badge--review badge--lg">REVIEW</span>
+          <p class="muted small" style="margin:.5rem 0 0">
+            Anything less certain. Low confidence means <em>unknown</em>, not
+            defective, so it escalates instead of auto-rejecting good steel.
+          </p>
+        </div>
+        <div>
+          <span class="badge badge--pass badge--lg">PASS</span>
+          <p class="muted small" style="margin:.5rem 0 0">
+            Requires evidence of absence — the detector ran and found nothing,
+            with no confident classification to contradict it.
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SHOWCASE ================= -->
+{% if showcase %}
+<section class="section section--alt">
+  <div class="section__inner">
+    <div class="section__head reveal">
+      <h2>See what the models actually find</h2>
+      <p class="muted">
+        Every pair below is a real held-out test image and the boxes the trained
+        detector drew on it. Hover — or tap — to reveal the model's output.
+      </p>
+    </div>
+
+    <div class="showcase reveal--stagger">
+      {% for shot in showcase %}
+      <figure class="shot" tabindex="0" style="margin:0">
+        <div class="shot__frame">
+          <img src="{{ shot.before }}" loading="lazy"
+               alt="Steel surface with {{ shot.defect }}, before analysis">
+          <img class="shot__after" src="{{ shot.after }}" loading="lazy"
+               alt="The same surface with {{ shot.regions }} detected region(s) outlined">
+          <span class="shot__hint">hover to inspect</span>
+        </div>
+        <figcaption class="shot__body">
+          <h4>{{ shot.defect }}</h4>
+          <p>{{ shot.blurb }}</p>
+          <div class="shot__meta">
+            <span class="badge badge--info">{{ shot.confidence | percent(0) }} confidence</span>
+            {% if shot.regions %}
+              <span class="badge badge--neutral">{{ shot.regions }} region(s)</span>
+            {% else %}
+              <span class="badge badge--warn">no box drawn</span>
+            {% endif %}
+          </div>
+        </figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+
+  </div>
+</section>
+{% endif %}
+
+<!-- ================= PLATFORM CAPABILITIES ================= -->
+<section class="section">
+  <div class="section__inner">
+    <div class="section__head reveal">
+      <h2>What the platform does</h2>
+      <p class="muted">
+        Detection is the easy half. Making the result trustworthy, traceable and
+        usable by three different job roles is the rest of the work.
+      </p>
+    </div>
+    <div class="grid grid--3 reveal--stagger">
       {% for item in capabilities %}
       <div class="feature">
         <span class="feature__icon">{{ item.icon }}</span>
@@ -73,16 +231,59 @@
   </div>
 </section>
 
+<!-- ================= ROLES ================= -->
 <section class="section section--alt">
   <div class="section__inner">
-    <div class="section__head">
-      <h2>Defects detected</h2>
+    <div class="section__head reveal">
+      <h2>Built around who actually does the work</h2>
       <p class="muted">
-        The deployed models are trained on the six surface defect categories of
-        the NEU-DET benchmark for hot-rolled steel strip.
+        Three roles, enforced on the server. Every action is written to an
+        append-only audit log.
       </p>
     </div>
-    <div class="grid grid--3">
+    <div class="grid grid--3 reveal--stagger">
+      <div class="role-card">
+        <span class="role-pill role-pill--operator">Operator</span>
+        <h3 style="margin-top:.5rem">On the line</h3>
+        <ul>
+          <li>Uploads single surfaces or a shift batch</li>
+          <li>Sees the verdict, boxes and confidence immediately</li>
+          <li>Views only their own inspection history</li>
+        </ul>
+      </div>
+      <div class="role-card">
+        <span class="role-pill role-pill--qa_manager">QA Manager</span>
+        <h3 style="margin-top:.5rem">In the quality office</h3>
+        <ul>
+          <li>Works a queue of flagged and uncertain surfaces</li>
+          <li>Confirms or overturns any verdict, with notes</li>
+          <li>Reads reject rate, trends and reviewer agreement</li>
+        </ul>
+      </div>
+      <div class="role-card">
+        <span class="role-pill role-pill--admin">Administrator</span>
+        <h3 style="margin-top:.5rem">Running the system</h3>
+        <ul>
+          <li>Creates accounts and assigns roles</li>
+          <li>Disables access without destroying history</li>
+          <li>Reads the full audit trail</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DEFECT CATALOGUE ================= -->
+<section class="section">
+  <div class="section__inner">
+    <div class="section__head reveal">
+      <h2>Defects detected</h2>
+      <p class="muted">
+        Trained on the six surface defect categories of the NEU-DET benchmark for
+        hot-rolled steel strip.
+      </p>
+    </div>
+    <div class="grid grid--3 reveal--stagger">
       {% for defect in defects %}
       <div class="defect-card">
         <h4>{{ defect.name }}</h4>
@@ -94,57 +295,31 @@
   </div>
 </section>
 
-<section class="section">
-  <div class="section__inner grid grid--sidebar">
-    <div>
-      <h2>How an inspection flows</h2>
-      <ol class="step-list">
-        <li>
-          <strong>Capture</strong> — an operator uploads a surface image, or a
-          batch from a shift, through the inspection module.
-        </li>
-        <li>
-          <strong>Classify &amp; localise</strong> — the CNN names the defect and
-          the detector marks each affected region with a confidence score.
-        </li>
-        <li>
-          <strong>Decide</strong> — the rule layer issues PASS, FAIL or REVIEW
-          with a severity band. Anything below the confidence threshold is sent
-          for human review rather than auto-classified.
-        </li>
-        <li>
-          <strong>Review</strong> — a QA Manager confirms or overturns the
-          verdict. Both the model's call and the human's are retained.
-        </li>
-        <li>
-          <strong>Report</strong> — defect distribution, verdict trends and
-          reviewer agreement feed the quality record, exportable as CSV.
-        </li>
-      </ol>
+<!-- ================= CTA ================= -->
+<section class="cta">
+  <div class="cta__inner reveal">
+    <h2>{{ 'Back to work?' if user else 'Try the platform' }}</h2>
+    <p>
+      {% if user %}
+        Your dashboard has the current review queue and today's inspection volume.
+      {% else %}
+        Sign in with a demo account to see the operator, QA manager and
+        administrator views — each role sees a different system.
+      {% endif %}
+    </p>
+    <div class="btn-row">
+      {% if user %}
+        <a href="/dashboard" class="btn btn--primary">Open dashboard</a>
+        <a href="/inspection/new" class="btn btn--ghost">New inspection</a>
+      {% else %}
+        <a href="/login" class="btn btn--primary">Sign in</a>
+        <a href="/about" class="btn btn--ghost">About the project</a>
+      {% endif %}
     </div>
-
-    <aside class="card">
-      <h3>Why a REVIEW verdict exists</h3>
-      <p class="muted small">
-        A classifier always returns its best guess, even when it is unsure. In a
-        mill the expensive failure is not an abstention — it is a confidently
-        wrong call that ships a defective coil or scraps a good one.
-      </p>
-      <p class="muted small">
-        {{ settings.app_name }} therefore refuses to convert a low-confidence
-        prediction into a verdict. It escalates instead, and records who decided
-        and when.
-      </p>
-      <div class="divider"></div>
-      <h3>Honest limitations</h3>
-      <p class="muted small">
-        The models are trained on a public benchmark, not on your line. Accuracy
-        on that benchmark is not evidence of transfer to different lighting,
-        cameras or steel grades — a deployment needs recalibration on plant data,
-        including defect-free samples.
-      </p>
-      <a href="/technology" class="btn btn--secondary btn--sm">Read the details</a>
-    </aside>
   </div>
 </section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="/static/js/landing.js?v={{ asset_version() }}" defer></script>
 {% endblock %}

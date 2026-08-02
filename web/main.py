@@ -23,7 +23,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from web.config import settings
 from web.database import init_database
-from web.routers import admin, auth, dashboard, inspection, public, reports
+from web.routers import admin, auth, dashboard, inspection, public, reports, review
 from web.templating import templates
 
 settings.validate()
@@ -67,6 +67,7 @@ app.include_router(public.router)
 app.include_router(auth.router)
 app.include_router(dashboard.router)
 app.include_router(inspection.router)
+app.include_router(review.router)
 app.include_router(reports.router)
 app.include_router(admin.router)
 

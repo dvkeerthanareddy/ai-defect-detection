@@ -8,7 +8,7 @@
       <h1>New inspection</h1>
       <p class="muted">
         Upload one surface image for an immediate verdict, or several to inspect a
-        batch in one run.
+        batch in one run. Any common image format is accepted.
       </p>
     </div>
   </div>
@@ -46,10 +46,17 @@
         <div class="upload-drop" id="drop-zone">
           <span class="upload-drop__icon">📤</span>
           <p class="muted small" style="margin:0">
-            Choose up to {{ max_batch }} images — JPG, PNG, BMP or TIFF, 10 MB each.
+            Drag images here, or choose up to {{ max_batch }} files.
           </p>
+          <p class="muted small" style="margin:.2rem 0 0">
+            JPG · PNG · BMP · TIFF · WEBP · GIF · HEIC and other image formats,
+            up to 25 MB each.
+          </p>
+          {# accept="image/*" plus the explicit list: the wildcard lets a phone
+             offer its camera roll, while the list keeps desktop pickers from
+             hiding formats they do not associate with image/*. #}
           <input type="file" id="files" name="files" multiple required
-                 accept=".jpg,.jpeg,.png,.bmp,.tif,.tiff"
+                 accept="image/*,.jpg,.jpeg,.png,.bmp,.tif,.tiff,.webp,.gif,.heic,.heif,.avif,.jp2,.tga,.ppm"
                  style="margin-top:.75rem">
           <div id="file-list"></div>
         </div>
