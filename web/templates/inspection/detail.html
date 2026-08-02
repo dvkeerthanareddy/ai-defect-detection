@@ -34,9 +34,18 @@
         Ambiguous result — requires a human inspector's judgement.
       {% endif %}
     </p>
+    {% if inspection.decision_reason %}
+      <p class="small" style="margin:.5rem 0 0"><strong>Why:</strong>
+         {{ inspection.decision_reason }}</p>
+    {% endif %}
     <p class="small" style="margin:.35rem 0 0">
       {{ inspection.predicted_class or 'unclassified' }}
-      {% if inspection.confidence %} · {{ inspection.confidence | percent }} confidence{% endif %}
+      {% if inspection.confidence %}
+        · {{ inspection.confidence | percent }} confidence
+        {% if inspection.confidence_band %}
+          (<strong>{{ inspection.confidence_band }}</strong> band)
+        {% endif %}
+      {% endif %}
       · severity <strong>{{ inspection.severity }}</strong>
       {% if inspection.is_reviewed %}
         · reviewed by {{ inspection.reviewed_by.full_name }}
@@ -191,6 +200,27 @@
           <dt>Operator</dt><dd class="small">{{ inspection.created_by.username }}</dd>
           <dt>Recorded</dt><dd class="small">{{ inspection.created_at | datetime }}</dd>
         </dl>
+      </div>
+
+      <div class="card">
+        <h3>Pipeline applied</h3>
+        <ol class="small muted" style="padding-left:1.1rem; margin:.4rem 0 0">
+          <li>Image decoded and converted to RGB</li>
+          <li>Resized to {{ pipeline.classifier_input }}×{{ pipeline.classifier_input }},
+              {{ pipeline.normalisation }}</li>
+          <li>Classified by {{ pipeline.backbone }} over
+              {{ pipeline.classes | length }} classes</li>
+          <li>Localised by YOLOv8 at {{ pipeline.detector_input }}px,
+              confidence ≥ {{ pipeline.detector_conf }}</li>
+          <li>Decision bands: act ≥ {{ pipeline.high_confidence }},
+              review ≥ {{ pipeline.review_confidence }}</li>
+        </ol>
+        {% if not pipeline.defect_free_class %}
+          <p class="muted small" style="margin:.6rem 0 0">
+            No defect-free class is configured, so PASS can only come from the
+            detector finding no region.
+          </p>
+        {% endif %}
       </div>
 
       {% if inspection.severity == 'unlocalised' %}

@@ -25,7 +25,7 @@ from src.prepare_data import (
     group_duplicates,
     stratified_split,
 )
-from src.predict import Detection, severity_from_area
+from src.predict import Detection, decide_verdict, severity_from_area
 from src.prepare_yolo import voc_to_yolo
 
 CLASSES = [
@@ -348,6 +348,89 @@ def test_detection_area():
 def test_detection_area_is_zero_for_inverted_box():
     detection = Detection(label="crazing", confidence=0.5, box=(60, 100, 10, 20))
     assert detection.area == 0.0
+
+
+# ---------------------------------------------------------------------------
+# Three-band verdict mapping
+# ---------------------------------------------------------------------------
+
+BANDS = {"high_confidence": 0.85, "review_confidence": 0.60}
+
+
+def test_high_confidence_defect_fails():
+    verdict, reason = decide_verdict("scratches", 0.97, 0, **BANDS)
+    assert verdict == "FAIL"
+    assert "0.97" in reason
+
+
+def test_medium_confidence_goes_to_review():
+    verdict, reason = decide_verdict("scratches", 0.72, 0, **BANDS)
+    assert verdict == "REVIEW"
+    assert "review band" in reason
+
+
+def test_low_confidence_goes_to_review_not_fail():
+    """The critical direction check.
+
+    A near-random prediction means "unknown", not "defective". Mapping low
+    confidence to FAIL would auto-reject every surface the model cannot read,
+    which is the opposite of what a human-in-the-loop system is for.
+    """
+    verdict, reason = decide_verdict("scratches", 0.21, 0, **BANDS)
+    assert verdict == "REVIEW", "low confidence must escalate, never auto-reject"
+    assert "too low to act on" in reason
+
+
+def test_localised_region_fails_regardless_of_classifier_confidence():
+    """A drawn box is direct evidence, so it outranks a hesitant classifier."""
+    verdict, reason = decide_verdict("patches", 0.33, 2, **BANDS)
+    assert verdict == "FAIL"
+    assert "2 defect region" in reason
+
+
+def test_pass_requires_evidence_of_absence():
+    """Detector ran, found nothing, and no classifier contradicted it."""
+    verdict, _ = decide_verdict(
+        None, None, 0, classifier_ran=False, detector_ran=True, **BANDS
+    )
+    assert verdict == "PASS"
+
+
+def test_no_model_available_is_review_not_pass():
+    """With nothing to judge on, the safe answer is escalation."""
+    verdict, _ = decide_verdict(
+        None, None, 0, classifier_ran=False, detector_ran=False, **BANDS
+    )
+    assert verdict == "REVIEW"
+
+
+def test_defect_free_class_enables_a_real_pass():
+    """With a 'good' class trained, a confident clean surface can PASS."""
+    verdict, reason = decide_verdict(
+        "good", 0.96, 0, defect_free_class="good", **BANDS
+    )
+    assert verdict == "PASS"
+    assert "defect-free" in reason
+
+
+def test_defect_free_class_below_band_is_reviewed():
+    verdict, _ = decide_verdict("good", 0.70, 0, defect_free_class="good", **BANDS)
+    assert verdict == "REVIEW", "a hesitant 'clean' call must not release material"
+
+
+def test_model_disagreement_is_escalated():
+    """Classifier says clean, detector drew a box — that must reach a human."""
+    verdict, reason = decide_verdict(
+        "good", 0.98, 1, defect_free_class="good", **BANDS
+    )
+    assert verdict == "REVIEW"
+    assert "disagree" in reason
+
+
+def test_band_boundaries_are_inclusive():
+    assert decide_verdict("scratches", 0.85, 0, **BANDS)[0] == "FAIL"
+    assert decide_verdict("scratches", 0.8499, 0, **BANDS)[0] == "REVIEW"
+    assert decide_verdict("scratches", 0.60, 0, **BANDS)[0] == "REVIEW"
 
 
 def _run_without_pytest() -> int:

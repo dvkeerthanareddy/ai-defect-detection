@@ -67,7 +67,28 @@ detector:
   patience: 15
 
 inference:
-  # Confidence below this is reported as "uncertain" rather than a defect class.
+  # ---- decision bands ------------------------------------------------------
+  # Three bands map a classifier confidence onto an action:
+  #
+  #   >= high_confidence    act automatically (FAIL for a defect class)
+  #   >= review_confidence  medium — route to a quality engineer
+  #   <  review_confidence  low — also route to a quality engineer
+  #
+  # Direction matters: high confidence means the model is sure *which defect* it
+  # is looking at, so it maps to FAIL. Low confidence means "unknown", so it maps
+  # to REVIEW — never to an automatic rejection.
+  high_confidence: 0.85
+  review_confidence: 0.60
+
+  # Name of a defect-free class, if this deployment trained one. With NEU-DET
+  # alone leave it null: all 1800 images contain a defect, so the classifier has
+  # no way to assert a surface is clean and PASS can only come from the detector
+  # finding no region. Set this to e.g. "good" once defect-free plant images are
+  # added to data/raw, and a confident "good" prediction will PASS.
+  defect_free_class: null
+
+  # Kept for backwards compatibility with earlier runs and the Streamlit console.
   classifier_min_confidence: 0.60
+
   detector_conf_threshold: 0.25
   detector_iou_threshold: 0.45

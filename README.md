@@ -15,7 +15,7 @@ categories.
 | **Classification** | 98.52% accuracy · 0.9853 macro-F1 (held-out, leak-free split) |
 | **Detection** | 0.756 mAP@50 · 0.419 mAP@50-95 (YOLOv8n) |
 | **Platform** | FastAPI · 3 roles · human review workflow · audit log · CSV export |
-| **Tests** | 43 passing (ML pipeline, access control, integration) |
+| **Tests** | 53 passing (ML pipeline, decision bands, access control, integration) |
 
 ---
 
@@ -38,13 +38,125 @@ streamlit run app/app.py
 
 ---
 
+## The problem
+
+Steel surface quality is still judged largely by eye. Manual inspection is slow,
+inconsistent between shifts and inspectors, and cannot keep pace with line speed.
+The failure mode is rarely that nobody looked — it is that two inspectors
+disagree, that a marginal coil is judged differently at 3 a.m. than at noon, and
+that no record survives to explain the decision afterwards.
+
+The objective here is not to replace the quality engineer. It is to do the
+repetitive looking automatically, and to hand the engineer the ambiguous cases
+with the evidence already assembled.
+
+---
+
+## How it works
+
+```
+Steel surface image
+        ↓
+Image preprocessing          resize + ImageNet normalisation
+        ↓
+ResNet18 classification      what is the defect?
+        ↓
+YOLOv8 localisation          where is the defect?
+        ↓
+Confidence check             high / medium / low band
+        ↓
+PASS / FAIL / REVIEW         + severity, + recorded reason
+        ↓
+FastAPI dashboard            image, boxes, confidence, analytics
+        ↓
+Quality engineer review      confirm or overturn
+```
+
+**1 · Image input** — an operator uploads one surface image or a shift batch.
+Files are validated by *decoding* them, not by trusting the extension, and stored
+under a generated name so a client filename can never influence the path on disk.
+
+**2 · Preprocessing** — converted to RGB, resized to 224×224 for the classifier
+and 320px for the detector, then normalised with ImageNet mean/std. The
+normalisation matters: the backbone was pretrained on those statistics, so
+matching them is what makes transfer learning work on 1 800 images.
+
+**3 · Classification — ResNet18** — answers *what* the defect is across the six
+NEU-DET categories. Pretrained on ImageNet and fine-tuned in two stages: the new
+head trains alone first so its random weights don't corrupt good features, then
+the whole network fine-tunes at a low learning rate.
+
+**4 · Localisation — YOLOv8** — answers *where* it is, drawing a box around each
+region. This is what lets an operator verify the call rather than trust a label,
+and what lets the mill trace a defect to a position on the coil.
+
+**5 · Confidence check** — the system does **not** accept every prediction. The
+classifier's confidence falls into one of three bands, and only the top band is
+acted on without a human.
+
+**6 · Verdict** — PASS / FAIL / REVIEW with a severity band, and the reason
+recorded in plain language alongside it.
+
+**7 · Dashboard** — the FastAPI app shows the image, the boxes, the predicted
+defect, the confidence, the verdict, and plant-wide analytics.
+
+**8 · Quality engineer review** — a QA Manager confirms or overturns. The model's
+call is kept beside the human's, so disagreement stays measurable.
+
+---
+
+## The decision layer
+
+| Band | Range | Action | Why |
+|---|---|---|---|
+| **high** | ≥ 0.85 | **FAIL** | The model is sure *which* defect it sees — act automatically |
+| **medium** | 0.60 – 0.85 | **REVIEW** | Plausible, not certain. A human decides |
+| **low** | < 0.60 | **REVIEW** | Low confidence means *unknown*, not defective |
+
+**The direction of this mapping is the whole point.** High confidence is evidence
+*of a defect*, so it maps to FAIL — not PASS. Low confidence means the model
+could not read the surface, so it escalates rather than auto-rejecting. Wiring it
+the other way round would reject every plate the model simply failed to
+interpret, which is the opposite of what a human-in-the-loop system is for.
+
+**Why PASS is the hard verdict.** A drawn box is positive evidence of a defect, so
+FAIL is easy to justify. Proving a surface is *clean* requires evidence of
+absence, and NEU-DET contains none — all 1 800 images have a defect. So PASS is
+reachable only when the detector runs and finds no region. Adding a `good` class
+from real plant images is the highest-value next step, and the pipeline already
+supports it: set `inference.defect_free_class: good` in
+[configs/config.yaml](configs/config.yaml) and a confident defect-free prediction
+will PASS on its own.
+
+The logic lives in one tested pure function,
+[`decide_verdict`](src/predict.py) — not scattered through the UI.
+
+---
+
 ## Why two models
 
 | Stage | Model | Question it answers |
 |---|---|---|
-| Classification | CNN, ImageNet-pretrained, fine-tuned | *Which* defect is on this surface? |
-| Localisation | YOLOv8 | *Where* is it, and how many regions? |
+| Classification | ResNet18, ImageNet-pretrained, fine-tuned | *Which* defect is on this surface? |
+| Localisation | YOLOv8n | *Where* is it, and how many regions? |
 | Decision | Rule layer over both | PASS / FAIL / REVIEW + severity band |
+
+The measured per-class detection quality justifies running both:
+
+| Defect | Detection mAP@50 |
+|---|---|
+| `patches` | 0.923 |
+| `scratches` | 0.913 |
+| `inclusion` | 0.855 |
+| `pitted_surface` | 0.773 |
+| `rolled-in_scale` | 0.679 |
+| **`crazing`** | **0.394** |
+
+`crazing` is a crack network across the whole surface — there is no tight box to
+draw, and the detector nearly fails on it while the classifier identifies it at
+95%+ confidence. When a defect is classified but not localised the severity is
+reported as `unlocalised` rather than `none`, so "FAIL / severity: none" never
+reads as a contradiction.
 
 A classifier alone returns a label with no location, so an operator cannot
 verify the call and the mill cannot map a defect back to a position on the coil.
@@ -378,6 +490,48 @@ Mean softmax confidence on correct predictions: **0.953**; on incorrect ones: **
 
 ---
 
+## Technologies used
+
+| Technology | Role in this project |
+|---|---|
+| **Python 3.9** | Primary language for the pipeline, the models and the web app |
+| **PyTorch** | Training and inference for the classification model |
+| **ResNet18** | Pretrained CNN, fine-tuned to predict the defect category |
+| **torchvision** | Backbone weights and the augmentation / normalisation pipeline |
+| **Ultralytics YOLOv8** | Object detection — locates the defect within the image |
+| **scikit-learn** | Macro-F1, confusion matrix, per-class precision/recall |
+| **Pillow / OpenCV** | Image decoding, resizing, annotated overlays |
+| **FastAPI** | Backend web application and routing |
+| **Jinja2** | Server-rendered pages — one template layer, no separate frontend build |
+| **SQLAlchemy + SQLite** | Users, inspection records, batches and the audit log |
+| **bcrypt** | Password hashing (cost 12), never plaintext |
+| **RBAC** | Three roles — Operator, QA Manager, Admin — enforced as route dependencies |
+| **Matplotlib / Seaborn** | Evaluation figures: confusion matrix, training curves |
+| **Streamlit** | Internal ML debugging console, kept separate from the product |
+| **pytest** | 53 tests across the pipeline, access control and integration |
+| **GitHub Actions** | CI: tests, a synthetic end-to-end run, and a data-leakage gate |
+
+---
+
+## Real-world benefits
+
+- **Reduces manual inspection effort** — the repetitive looking is automated; the
+  engineer's attention goes to the cases that are genuinely ambiguous.
+- **Improves consistency** — the same surface receives the same verdict at 3 a.m.
+  as at noon, because the threshold is a number rather than a judgement.
+- **Supports rather than replaces engineers** — low-confidence predictions are
+  escalated, not guessed. The system is designed to abstain.
+- **Creates an audit trail** — every inspection retains the image, the model
+  output, the confidence, the verdict reason, the reviewer's identity and the
+  timestamp. A decision can be explained months later.
+- **Surfaces model drift early** — reviewer agreement is tracked, so a model
+  degrading against real production surfaces is visible before the reject rate
+  moves.
+- **Traceability to the coil** — bounding boxes mean a defect maps to a physical
+  position, not just a label on a file.
+
+---
+
 ## Limitations
 
 - **NEU-DET has no defect-free class.** Every one of the 1 800 images contains a
@@ -407,13 +561,14 @@ pip install -r requirements-dev.txt
 python -m pytest tests/ -v
 ```
 
-**43 tests** in three groups:
+**53 tests** in three groups:
 
-- **`test_pipeline.py` (20)** — the parts where a silent bug would quietly corrupt
+- **`test_pipeline.py` (30)** — the parts where a silent bug would quietly corrupt
   results: class inference from paths, per-class split determinism and coverage,
   near-duplicate clustering (including transitivity and the guarantee that a
   cluster never spans splits), VOC→YOLO coordinate maths (clamping, stale-XML
-  dimensions), and the severity decision bands.
+  dimensions), the severity bands, and the three-band verdict mapping — including an explicit
+  test that low confidence escalates to REVIEW rather than auto-rejecting.
 - **`test_web_access.py` (16)** — the security properties: anonymous redirects, the
   full role × route matrix, an Operator refused another Operator's inspection *and*
   its image, an Operator refused the review endpoint even when posting directly,

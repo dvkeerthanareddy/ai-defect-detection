@@ -151,6 +151,11 @@ class Inspection(Base):
     verdict: Mapped[Verdict] = mapped_column(Enum(Verdict))
     predicted_class: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Which decision band the confidence fell into: high / medium / low.
+    confidence_band: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # Why this verdict was reached, in plain language. Persisted rather than
+    # recomputed so the record still explains itself after the thresholds change.
+    decision_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     severity: Mapped[str] = mapped_column(String(32), default="none")
     defect_area_fraction: Mapped[float] = mapped_column(Float, default=0.0)
     detection_count: Mapped[int] = mapped_column(Integer, default=0)

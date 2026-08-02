@@ -7,45 +7,173 @@
     <div>
       <h1>How it works</h1>
       <p class="muted">
-        The models, the measured results, and the limitations that come with them.
+        Every step from a steel surface image to a quality engineer's decision.
       </p>
+    </div>
+  </div>
+
+  <!-- Pipeline overview -->
+  <div class="card" style="margin-bottom:1rem">
+    <h2>The inspection pipeline</h2>
+    <ol class="step-list" style="margin-top:1rem">
+      <li>
+        <strong>Image input</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          An operator uploads one steel surface image, or a batch from a shift.
+          The file is validated by actually decoding it, not by trusting its
+          extension, and stored under a generated name.
+        </p>
+      </li>
+      <li>
+        <strong>Preprocessing</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          Converted to RGB, resized to
+          {{ pipeline.classifier_input }}×{{ pipeline.classifier_input }} for the
+          classifier and {{ pipeline.detector_input }}px for the detector, then
+          normalised with {{ pipeline.normalisation }} — the same statistics the
+          backbone was pretrained on, so the inputs match what it learned from.
+        </p>
+      </li>
+      <li>
+        <strong>Classification — {{ pipeline.backbone }}</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          Answers <em>what</em> the defect is, across
+          {{ pipeline.classes | length }} categories:
+          {{ pipeline.classes | join(', ') }}.
+        </p>
+      </li>
+      <li>
+        <strong>Localisation — YOLOv8</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          Answers <em>where</em> the defect is, drawing a bounding box around each
+          affected region at confidence ≥ {{ pipeline.detector_conf }}. This is
+          what lets an operator verify the call instead of trusting a label.
+        </p>
+      </li>
+      <li>
+        <strong>Confidence check</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          The system does not accept every prediction automatically. The
+          classifier's confidence is placed into one of three bands, and only the
+          top band is acted on without a human.
+        </p>
+      </li>
+      <li>
+        <strong>Verdict — PASS / FAIL / REVIEW</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          Issued with a severity band, and recorded with the reason it was
+          reached.
+        </p>
+      </li>
+      <li>
+        <strong>Dashboard</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          The image, the boxes, the predicted defect, the confidence and the
+          verdict — plus plant-wide analytics for quality managers.
+        </p>
+      </li>
+      <li>
+        <strong>Quality engineer review</strong>
+        <p class="muted small" style="margin:.2rem 0 0">
+          A QA Manager confirms or overturns the verdict. The model's original
+          call is kept alongside the human's, so disagreement stays measurable.
+        </p>
+      </li>
+    </ol>
+  </div>
+
+  <!-- Decision bands -->
+  <div class="card" style="margin-bottom:1rem">
+    <h2>The decision layer</h2>
+    <p class="muted small">
+      This is the part that makes the system usable on a real line: an automated
+      verdict is only trustworthy if it declines to guess.
+    </p>
+    <div class="table-wrap">
+      <table class="data" style="margin-top:.5rem">
+        <thead>
+          <tr><th>Confidence band</th><th>Range</th><th>Action</th><th>Why</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge badge--pass">high</span></td>
+            <td class="mono">≥ {{ pipeline.high_confidence }}</td>
+            <td><span class="badge badge--fail">FAIL</span></td>
+            <td class="muted small">
+              The model is sure which defect it is looking at. Reject or route to
+              rework automatically.
+            </td>
+          </tr>
+          <tr>
+            <td><span class="badge badge--warn">medium</span></td>
+            <td class="mono">
+              {{ pipeline.review_confidence }} – {{ pipeline.high_confidence }}
+            </td>
+            <td><span class="badge badge--review">REVIEW</span></td>
+            <td class="muted small">
+              Plausible but not certain. A human decides.
+            </td>
+          </tr>
+          <tr>
+            <td><span class="badge badge--neutral">low</span></td>
+            <td class="mono">&lt; {{ pipeline.review_confidence }}</td>
+            <td><span class="badge badge--review">REVIEW</span></td>
+            <td class="muted small">
+              Low confidence means <strong>unknown</strong>, not defective — so it
+              escalates rather than auto-rejecting.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="alert alert--info small" style="margin-top:1rem">
+      <strong>Why PASS is the hard one.</strong> A localised box is positive
+      evidence of a defect, so FAIL is easy to justify. Proving a surface is
+      <em>clean</em> needs evidence of absence.
+      {% if pipeline.defect_free_class %}
+        This deployment has a <code>{{ pipeline.defect_free_class }}</code> class,
+        so a confident defect-free prediction can PASS on its own.
+      {% else %}
+        The NEU-DET benchmark contains no defect-free images — every one of its
+        1 800 samples has a defect — so the classifier has no way to assert a
+        clean surface. PASS is therefore only reachable when the detector runs and
+        finds no region. Adding a <code>good</code> class from real plant images is
+        the single most valuable next step, and the pipeline already supports it
+        through one config setting.
+      {% endif %}
     </div>
   </div>
 
   <div class="grid grid--sidebar">
     <div style="display:flex; flex-direction:column; gap:1rem">
-
-      <div class="card card--flush">
-        <div class="card__head"><h2>Pipeline</h2></div>
-        <div class="card__body">
-          <ol class="step-list">
-            <li>
-              <strong>Image intake</strong> — uploads are validated by decoding,
-              not by file extension, and stored under a generated name so a
-              client-supplied filename can never influence the path on disk.
-            </li>
-            <li>
-              <strong>Classification</strong> — a ResNet18 backbone, ImageNet
-              pretrained and fine-tuned in two stages: the head trains alone
-              first so its random weights do not corrupt the pretrained features,
-              then the whole network fine-tunes at a low learning rate.
-            </li>
-            <li>
-              <strong>Localisation</strong> — YOLOv8n fine-tuned from COCO weights
-              at 320 px, matched to the 200 px native resolution of the source
-              imagery rather than upscaling to the 640 px default.
-            </li>
-            <li>
-              <strong>Decision</strong> — predictions below the confidence
-              threshold become REVIEW rather than a class label; severity is
-              derived from localised defect area and region count.
-            </li>
-            <li>
-              <strong>Persistence</strong> — image, model output, confidence,
-              reviewer and timestamps are recorded for traceability.
-            </li>
-          </ol>
+      <div class="card">
+        <h2>Why two models instead of one</h2>
+        <p class="muted small">
+          A classifier alone returns a label with no location, so nobody can check
+          it and the mill cannot trace the defect to a position on the coil. A
+          detector alone is unreliable on whole-surface texture defects, where
+          there is no single tight box to draw. The measured gap is stark:
+        </p>
+        <div class="table-wrap">
+          <table class="data" style="margin-top:.5rem">
+            <thead><tr><th>Defect</th><th class="right">Detection mAP@50</th></tr></thead>
+            <tbody>
+              <tr><td>patches</td><td class="right">0.923</td></tr>
+              <tr><td>scratches</td><td class="right">0.913</td></tr>
+              <tr><td>inclusion</td><td class="right">0.855</td></tr>
+              <tr><td>pitted_surface</td><td class="right">0.773</td></tr>
+              <tr><td>rolled-in_scale</td><td class="right">0.679</td></tr>
+              <tr><td><strong>crazing</strong></td><td class="right"><strong>0.394</strong></td></tr>
+            </tbody>
+          </table>
         </div>
+        <p class="muted small" style="margin-top:.6rem">
+          Crazing is a crack network spread across the whole surface. The detector
+          nearly fails on it; the classifier identifies it confidently. Running
+          both, and naming the case where a defect is classified but not localised,
+          is why the system stays useful across all six categories.
+        </p>
       </div>
 
       <div class="card">
@@ -55,50 +183,37 @@
           score</strong> on its held-out test split. A perfect score is far more
           often a bug than a result, so it was investigated rather than published.
         </p>
-        <p>
+        <p class="muted small">
           An audit hashing every image two ways — exact file digest and a
           perceptual hash for near-duplicates — found that the benchmark contains
           duplicated surfaces, and that a naive random split had scattered copies
-          of the same surface across training and test. The model was being tested
+          of the same surface across training and test. The model was being scored
           partly on images it had already seen.
         </p>
-        <p>
-          The split was rebuilt to cluster near-duplicates and assign whole
-          clusters to a single split. Held-out accuracy then settled at a genuine
-          <strong>98.5%</strong> instead of an inflated 100%. The audit runs in
-          continuous integration and fails the build if leakage ever reappears.
-        </p>
-      </div>
-
-      <div class="card">
-        <h2>Measured performance</h2>
         <p class="muted small">
-          On the held-out split of the NEU-DET benchmark, after the leakage fix.
-        </p>
-        <div class="grid grid--3" style="margin:.75rem 0">
-          <div class="stat">
-            <span class="stat__label">Classification accuracy</span>
-            <span class="stat__value">98.5%</span>
-          </div>
-          <div class="stat">
-            <span class="stat__label">Detection mAP@50</span>
-            <span class="stat__value">0.76</span>
-          </div>
-          <div class="stat">
-            <span class="stat__label">Defect classes</span>
-            <span class="stat__value">6</span>
-          </div>
-        </div>
-        <p class="muted small" style="margin:0">
-          Detection quality varies sharply by defect type: sharply-bounded defects
-          such as patches and scratches score above 0.9 mAP@50, while diffuse
-          crazing scores below 0.4. That gap is the empirical reason the
-          classifier runs alongside the detector rather than being replaced by it.
+          The split was rebuilt to cluster near-duplicates and assign whole
+          clusters to one split. Held-out accuracy settled at a genuine
+          <strong>98.5%</strong> instead of an inflated 100%. The audit runs in
+          continuous integration and fails the build if leakage reappears.
         </p>
       </div>
     </div>
 
     <aside style="display:flex; flex-direction:column; gap:1rem">
+      <div class="card">
+        <h3>Measured performance</h3>
+        <dl class="kv" style="margin-top:.5rem">
+          <dt>Accuracy</dt><dd>98.5%</dd>
+          <dt>Macro F1</dt><dd>0.985</dd>
+          <dt>mAP@50</dt><dd>0.756</dd>
+          <dt>mAP@50-95</dt><dd>0.419</dd>
+          <dt>Classes</dt><dd>{{ pipeline.classes | length }}</dd>
+        </dl>
+        <p class="muted small" style="margin:.6rem 0 0">
+          Held-out split of the NEU-DET benchmark, after the leakage fix.
+        </p>
+      </div>
+
       <div class="card">
         <h3>Live model status</h3>
         <dl class="kv" style="margin-top:.5rem">
@@ -114,26 +229,24 @@
         <h3>Known limitations</h3>
         <ul class="muted small" style="padding-left:1.1rem; margin:0">
           <li style="margin-bottom:.5rem">
-            <strong>No defect-free class.</strong> Every training image contains a
-            defect, so the classifier cannot certify a clean surface. PASS can
-            only come from the detector finding nothing.
+            <strong>No defect-free class.</strong> The classifier cannot certify a
+            clean surface — only say which defect it most resembles.
           </li>
           <li style="margin-bottom:.5rem">
-            <strong>Single label per surface.</strong> Genuinely co-occurring
-            defects need a multi-label head.
+            <strong>Single label per surface.</strong> Co-occurring defects need a
+            multi-label head.
           </li>
           <li style="margin-bottom:.5rem">
-            <strong>Benchmark, not plant data.</strong> Different lighting,
-            cameras or steel grades require recalibration.
+            <strong>Benchmark, not plant data.</strong> Different lighting, cameras
+            or steel grades require recalibration.
           </li>
           <li style="margin-bottom:.5rem">
             <strong>Severity is a placeholder.</strong> The area and count
-            thresholds are an engineering default, not a customer acceptance
-            specification.
+            thresholds are an engineering default, not an acceptance spec.
           </li>
           <li>
-            <strong>Latency is single-image.</strong> True line-rate throughput
-            needs batching and an exported runtime.
+            <strong>Latency is single-image.</strong> Line-rate throughput needs
+            batching and an exported runtime.
           </li>
         </ul>
       </div>
@@ -141,9 +254,10 @@
       <div class="card">
         <h3>Stack</h3>
         <p class="muted small" style="margin:0">
-          PyTorch · Ultralytics YOLOv8 · FastAPI · SQLAlchemy · SQLite ·
-          Jinja2. Passwords hashed with bcrypt; sessions are signed cookies with
-          the role re-read from the database on every request.
+          Python · PyTorch · {{ pipeline.backbone }} · Ultralytics YOLOv8 ·
+          FastAPI · SQLAlchemy · SQLite · Jinja2. Passwords hashed with bcrypt;
+          sessions are signed cookies with the role re-read from the database on
+          every request.
         </p>
       </div>
     </aside>

@@ -75,6 +75,29 @@ def models_available() -> dict:
     }
 
 
+def pipeline_summary() -> dict:
+    """Describe the preprocessing and decision settings actually in force.
+
+    Read from the config and the loaded checkpoint rather than hard-coded in a
+    template, so the page can never drift from what the pipeline really does.
+    """
+    inspector = get_inspector()
+    inference = inspector.cfg.inference
+    classifier = inspector.cfg.classifier
+
+    return {
+        "classifier_input": int(classifier["image_size"]),
+        "detector_input": int(inspector.cfg.detector["image_size"]),
+        "backbone": str(classifier["backbone"]),
+        "normalisation": "ImageNet mean/std",
+        "high_confidence": float(inference["high_confidence"]),
+        "review_confidence": float(inference["review_confidence"]),
+        "detector_conf": float(inference["detector_conf_threshold"]),
+        "defect_free_class": inference.get("defect_free_class") or None,
+        "classes": inspector.cfg.classes,
+    }
+
+
 def validate_upload(filename: str, payload: bytes) -> Image.Image:
     """Check an uploaded file and decode it, or raise ImageRejected.
 

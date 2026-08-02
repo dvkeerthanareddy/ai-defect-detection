@@ -73,6 +73,11 @@ class InspectionResult:
     verdict: str
     predicted_class: Optional[str] = None
     confidence: Optional[float] = None
+    # "high" | "medium" | "low" — which decision band the confidence fell into.
+    confidence_band: Optional[str] = None
+    # Plain-language explanation of why this verdict was reached, shown in the UI
+    # so an engineer never has to guess what the rule did.
+    decision_reason: str = ""
     class_probabilities: Dict[str, float] = field(default_factory=dict)
     detections: List[Detection] = field(default_factory=list)
     defect_area_fraction: float = 0.0
@@ -99,6 +104,93 @@ def severity_from_area(area_fraction: float, defect_count: int) -> str:
     if area_fraction >= 0.05 or defect_count >= 3:
         return "major"
     return "minor"
+
+
+def decide_verdict(
+    predicted_class: Optional[str],
+    confidence: Optional[float],
+    detection_count: int,
+    *,
+    high_confidence: float,
+    review_confidence: float,
+    defect_free_class: Optional[str] = None,
+    classifier_ran: bool = True,
+    detector_ran: bool = True,
+) -> Tuple[str, str]:
+    """Map model output onto PASS / FAIL / REVIEW. Returns ``(verdict, reason)``.
+
+    Three confidence bands:
+
+    ==================  ==========================================
+    high (>= high)      act on the model automatically
+    medium (>= review)  send to a quality engineer
+    low  (< review)     send to a quality engineer
+    ==================  ==========================================
+
+    **The direction of the mapping matters.** High confidence means the model is
+    sure *which defect* it is looking at, so it maps to FAIL, not PASS. Low
+    confidence does not mean "defective" — it means "unknown", so it maps to
+    REVIEW rather than to an automatic rejection. Wiring it the other way round
+    would auto-reject every surface the model simply could not read.
+
+    ``PASS`` therefore requires positive evidence of a *good* surface. Two ways to
+    get it:
+
+    * a detector that ran and found no defect region, with no confident
+      classification to contradict it; or
+    * a ``defect_free_class`` (e.g. ``good``) predicted at high confidence — only
+      possible if the deployment trained one, which NEU-DET alone cannot provide
+      because every one of its 1 800 images contains a defect.
+    """
+    boxed = detection_count > 0
+    confident = confidence is not None and confidence >= high_confidence
+    uncertain = confidence is not None and confidence < review_confidence
+
+    # A model that was asked for but is missing leaves us with nothing to judge.
+    if not classifier_ran and not detector_ran:
+        return REVIEW, "No model was available to inspect this surface."
+
+    # An explicit defect-free class, when the deployment has one.
+    if defect_free_class and predicted_class == defect_free_class:
+        if boxed:
+            return (
+                REVIEW,
+                "Classified as defect-free, but the detector localised a region — "
+                "the two models disagree.",
+            )
+        if confident:
+            return PASS, "Classified as a defect-free surface with high confidence."
+        return REVIEW, (
+            f"Looks defect-free but confidence {confidence:.2f} is below the "
+            f"{high_confidence:.2f} band required to release automatically."
+        )
+
+    # A localised region is direct evidence, independent of the classifier.
+    if boxed:
+        plural = "" if detection_count == 1 else "s"
+        return FAIL, (
+            f"{detection_count} defect region{plural} localised on the surface."
+        )
+
+    if confidence is not None:
+        if confident:
+            return FAIL, (
+                f"Classified as {predicted_class} with {confidence:.2f} confidence, "
+                f"at or above the {high_confidence:.2f} automatic band."
+            )
+        if uncertain:
+            return REVIEW, (
+                f"Confidence {confidence:.2f} is below {review_confidence:.2f} — "
+                "too low to act on. Routed to a quality engineer."
+            )
+        return REVIEW, (
+            f"Confidence {confidence:.2f} sits in the review band "
+            f"({review_confidence:.2f}–{high_confidence:.2f}). "
+            "Routed to a quality engineer."
+        )
+
+    # Detector ran alone and found nothing.
+    return PASS, "No defect region was localised and no classifier contradicted it."
 
 
 class DefectInspector:
@@ -220,18 +312,24 @@ class DefectInspector:
     ) -> InspectionResult:
         """Run the available models and fold their output into one verdict."""
         result = InspectionResult(image_name=image_name, verdict=REVIEW)
-        min_confidence = float(self.cfg.inference["classifier_min_confidence"])
+
+        inference = self.cfg.inference
+        high_confidence = float(inference["high_confidence"])
+        review_confidence = float(inference["review_confidence"])
+        defect_free_class = inference.get("defect_free_class") or None
 
         if use_classifier and self.has_classifier():
             label, confidence, probabilities = self.classify(image)
             result.predicted_class = label
             result.confidence = confidence
             result.class_probabilities = probabilities
-            if confidence < min_confidence:
-                result.notes.append(
-                    f"Classifier confidence {confidence:.2f} is below the "
-                    f"{min_confidence:.2f} threshold — flagged for manual review."
-                )
+            result.confidence_band = (
+                "high"
+                if confidence >= high_confidence
+                else "medium"
+                if confidence >= review_confidence
+                else "low"
+            )
         elif use_classifier:
             result.notes.append("Classifier weights not found; skipped.")
 
@@ -255,7 +353,7 @@ class DefectInspector:
         # whole-surface texture defects like crazing where there is no tight box —
         # so name it instead of implying the surface is clean.
         confident_classification = (
-            result.confidence is not None and result.confidence >= min_confidence
+            result.confidence is not None and result.confidence >= high_confidence
         )
         if not result.detections and confident_classification:
             result.severity = "unlocalised"
@@ -264,17 +362,17 @@ class DefectInspector:
                 "whole-surface texture defects. Severity needs a human estimate."
             )
 
-        # Verdict policy: every NEU-DET class is a defect type, so a confident
-        # classification means the surface is defective. REVIEW is reserved for
-        # the genuinely ambiguous cases rather than being a silent default.
-        confident = result.confidence is not None and result.confidence >= min_confidence
-        if result.detections or confident:
-            result.verdict = FAIL
-        elif result.confidence is not None:
-            result.verdict = REVIEW
-        elif self.has_classifier() or self.has_detector():
-            result.verdict = PASS
-            result.notes.append("No defect evidence found by the enabled models.")
+        result.verdict, reason = decide_verdict(
+            predicted_class=result.predicted_class,
+            confidence=result.confidence,
+            detection_count=len(result.detections),
+            high_confidence=high_confidence,
+            review_confidence=review_confidence,
+            defect_free_class=defect_free_class,
+            classifier_ran=use_classifier and self.has_classifier(),
+            detector_ran=use_detector and self.has_detector(),
+        )
+        result.decision_reason = reason
 
         return result
 

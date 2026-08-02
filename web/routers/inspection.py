@@ -35,7 +35,12 @@ from web.config import settings
 from web.database import get_session
 from web.models import Batch, Inspection, Role, User, Verdict, utcnow
 from web.security import record_audit, require_reviewer, require_user
-from web.services.inference import ImageRejected, models_available, run_inspection
+from web.services.inference import (
+    ImageRejected,
+    models_available,
+    pipeline_summary,
+    run_inspection,
+)
 from web.templating import templates
 
 router = APIRouter(prefix="/inspection", tags=["inspection"])
@@ -173,6 +178,8 @@ async def create_inspection(
             verdict=Verdict(result.verdict),
             predicted_class=result.predicted_class,
             confidence=result.confidence,
+            confidence_band=result.confidence_band,
+            decision_reason=result.decision_reason,
             severity=result.severity,
             defect_area_fraction=result.defect_area_fraction,
             detection_count=len(result.detections),
@@ -287,7 +294,7 @@ def inspection_detail(
     return templates.TemplateResponse(
         request,
         "inspection/detail.html",
-        {"user": user, "inspection": inspection},
+        {"user": user, "inspection": inspection, "pipeline": pipeline_summary()},
     )
 
 

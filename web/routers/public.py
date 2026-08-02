@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from web.database import get_session
 from web.models import Inspection, User
 from web.security import get_current_user
-from web.services.inference import models_available
+from web.services.inference import models_available, pipeline_summary
 from web.templating import templates
 
 router = APIRouter(tags=["public"])
@@ -163,9 +163,17 @@ def about(
 def technology(
     request: Request, user: Optional[User] = Depends(get_current_user)
 ) -> HTMLResponse:
-    """How the system works, including its documented limitations."""
+    """How the system works, including its documented limitations.
+
+    Thresholds and preprocessing sizes are read from the live config rather than
+    written into the template, so this page cannot drift from the real pipeline.
+    """
     return templates.TemplateResponse(
         request,
         "public/technology.html",
-        {"user": user, "models": models_available()},
+        {
+            "user": user,
+            "models": models_available(),
+            "pipeline": pipeline_summary(),
+        },
     )
