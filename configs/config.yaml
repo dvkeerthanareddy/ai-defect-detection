@@ -1,0 +1,73 @@
+# ============================================================
+# AI-Based Defect Detection in Manufacturing — configuration
+# Single source of truth for paths, classes and hyperparameters.
+# ============================================================
+
+project:
+  name: ai-steel-defect-detection
+  seed: 42
+
+# The six NEU-DET surface defect categories, in a fixed order.
+# Index in this list == integer class id used by both models.
+classes:
+  - crazing
+  - inclusion
+  - patches
+  - pitted_surface
+  - rolled-in_scale
+  - scratches
+
+paths:
+  raw_dir: data/raw/NEU-DET          # dataset as downloaded
+  processed_dir: data/processed      # train/val/test image folders
+  yolo_dir: data/yolo                # YOLO-format copy (images + labels)
+  models_dir: models
+  reports_dir: reports
+  figures_dir: reports/figures
+  metrics_dir: reports/metrics
+
+split:
+  # Ratios apply per class so every split stays balanced.
+  train: 0.70
+  val: 0.15
+  test: 0.15
+  # NEU-DET contains a small number of duplicate and near-duplicate images
+  # (verify with `python scripts/check_leakage.py`). Splitting per image would
+  # put copies of the same surface in both train and test and inflate the
+  # held-out score, so near-duplicates are grouped and the split is done over
+  # groups instead.
+  group_near_duplicates: true
+  # Max Hamming distance between 16x16 average hashes (256 bits) for two images
+  # to count as the same surface. 4 was chosen from the observed distance
+  # distribution: real duplicate pairs sit at 0-4, unrelated pairs above 20.
+  ahash_threshold: 4
+
+classifier:
+  backbone: resnet18            # resnet18 | resnet50 | efficientnet_b0
+  pretrained: true
+  image_size: 224
+  batch_size: 32
+  epochs: 25
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  # Freeze the backbone for the first N epochs, then fine-tune everything.
+  freeze_epochs: 3
+  early_stopping_patience: 6
+  num_workers: 2
+  label_smoothing: 0.05
+
+detector:
+  model: yolov8n.pt             # nano keeps CPU/MPS training feasible
+  # NEU-DET images are natively 200x200. The YOLO default of 640 would upscale
+  # them 3x, costing ~4x the compute for no additional detail. 320 is the
+  # smallest multiple of 32 that still leaves headroom above native resolution.
+  image_size: 320
+  batch_size: 16
+  epochs: 50
+  patience: 15
+
+inference:
+  # Confidence below this is reported as "uncertain" rather than a defect class.
+  classifier_min_confidence: 0.60
+  detector_conf_threshold: 0.25
+  detector_iou_threshold: 0.45

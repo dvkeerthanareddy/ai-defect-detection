@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.Python
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Datasets (too large for git — see scripts/download_dataset.py)
+data/raw/
+data/processed/
+data/yolo/
+*.zip
+*.tar.gz
+
+# Model weights (see README for how to train / download)
+models/*.pt
+models/*.pth
+models/*.onnx
+runs/
+# Ultralytics downloads its pretrained base weights into the working directory.
+yolo*.pt
+yolo*.yaml
+
+# Outputs
+reports/figures/*.png
+reports/metrics/*.json
+reports/metrics/*.csv
+# Ultralytics writes weights, plots and per-epoch dumps here — tens of MB.
+reports/yolo_runs/
+!reports/**/.gitkeep
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp

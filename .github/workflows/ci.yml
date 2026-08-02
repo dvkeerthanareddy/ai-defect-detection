@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install test dependencies
+        # Only what the unit tests import. ultralytics and streamlit are loaded
+        # lazily at runtime, so CI does not need them; the CPU-only torch wheel
+        # keeps this job to a fraction of the full install.
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          pip install numpy Pillow PyYAML scikit-learn pytest
+
+      - name: Run unit tests
+        run: python -m pytest tests/ -v
+
+      - name: Smoke-test the full pipeline on synthetic data
+        # Proves prepare_data -> prepare_yolo -> train -> evaluate actually run
+        # end to end. Two epochs on tiny procedural images: this checks the
+        # plumbing, not model quality.
+        run: |
+          python scripts/generate_sample_data.py --per-class 8
+          python -m src.prepare_data
+          python -m src.prepare_yolo
+          python -m src.train_classifier --epochs 2 --batch-size 4
+          python -m src.evaluate
+
+      - name: Gate on train/test leakage
+        # Exits non-zero if any duplicate surface spans two splits, so a
+        # regression in the splitter fails the build instead of silently
+        # inflating held-out metrics.
+        run: python scripts/check_leakage.py
+
+      - name: Check generated artefacts exist
+        run: |
+          test -f models/classifier.pt
+          test -f reports/metrics/classifier_test_metrics.json
+          test -f reports/figures/confusion_matrix.png
+          test -f data/yolo/data.yaml
+          echo "all expected artefacts produced"

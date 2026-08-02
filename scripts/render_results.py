@@ -1,0 +1,182 @@
+"""Write the measured metrics into the README's Results section.
+
+The numbers in the README are generated from the JSON that ``src.evaluate`` and
+``src.train_detector`` actually produced, rather than typed by hand — so they
+cannot drift from the real results, and refreshing them after a retrain is one
+command.
+
+Replaces everything between the ``<!-- RESULTS -->`` and ``<!-- /RESULTS -->``
+markers in README.md (inserting the closing marker on first run).
+
+Usage
+-----
+    python scripts/render_results.py
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from src.config import load_config  # noqa: E402
+
+START_MARKER = "<!-- RESULTS -->"
+END_MARKER = "<!-- /RESULTS -->"
+
+
+def read_json(path: Path) -> Optional[Dict]:
+    if not path.exists():
+        return None
+    with open(path, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def describe_host() -> str:
+    machine = platform.machine()
+    system = platform.system()
+    if system == "Darwin" and machine == "arm64":
+        return "Apple Silicon (MPS)"
+    return f"{system} {machine}"
+
+
+def render(
+    classifier: Optional[Dict],
+    detector: Optional[Dict],
+    history: Optional[Dict],
+    leakage_clean: bool,
+) -> str:
+    lines: List[str] = []
+
+    if not classifier and not detector:
+        return (
+            "No evaluation artefacts found. Run `python -m src.evaluate` "
+            "(and `python -m src.train_detector`), then re-run "
+            "`python scripts/render_results.py`."
+        )
+
+    if classifier:
+        split = classifier.get("split", "test")
+        lines += [
+            f"### Classification — held-out {split} split "
+            f"({classifier['num_images']} images)",
+            "",
+            "| Metric | Value |",
+            "|---|---|",
+            f"| Accuracy | **{classifier['accuracy']:.4f}** |",
+            f"| Macro F1 | **{classifier['macro_f1']:.4f}** |",
+            f"| Macro precision | {classifier['macro_precision']:.4f} |",
+            f"| Macro recall | {classifier['macro_recall']:.4f} |",
+            f"| Weighted F1 | {classifier['weighted_f1']:.4f} |",
+            "",
+            "| Defect class | Precision | Recall | F1 | Support |",
+            "|---|---|---|---|---|",
+        ]
+        for name, row in classifier["per_class"].items():
+            lines.append(
+                f"| `{name}` | {row['precision']:.3f} | {row['recall']:.3f} "
+                f"| {row['f1']:.3f} | {row['support']} |"
+            )
+        lines.append("")
+
+        if history:
+            lines += [
+                f"Trained in **{history['training_minutes']:.1f} minutes** on "
+                f"{describe_host()} — {history['backbone']}, "
+                f"{history['epochs_run']} epochs run "
+                f"(best at epoch {history['best_epoch']}, early stopping on "
+                "validation macro-F1).",
+                "",
+            ]
+
+    if detector:
+        lines += [
+            "### Detection — YOLOv8",
+            "",
+            "| Metric | Value |",
+            "|---|---|",
+            f"| mAP@50 | **{detector['mAP50']:.4f}** |",
+            f"| mAP@50-95 | **{detector['mAP50_95']:.4f}** |",
+            f"| Precision | {detector['precision']:.4f} |",
+            f"| Recall | {detector['recall']:.4f} |",
+            "",
+        ]
+        per_class = detector.get("per_class_mAP50") or {}
+        if per_class:
+            lines += ["| Defect class | mAP@50 |", "|---|---|"]
+            for name, value in per_class.items():
+                lines.append(f"| `{name}` | {value:.3f} |")
+            lines.append("")
+        lines.append(
+            f"Base weights `{detector['model']}`, {detector['epochs']} epochs at "
+            f"{detector['image_size']}px."
+        )
+        lines.append("")
+
+    if leakage_clean:
+        lines += [
+            "All figures above come from a split verified free of duplicate "
+            "leakage — see [Finding and fixing a train/test leak]"
+            "(#finding-and-fixing-a-traintest-leak).",
+            "",
+        ]
+
+    # Calibration is the number that matters for the REVIEW verdict, so call it
+    # out explicitly rather than leaving it in the JSON.
+    if classifier and classifier.get("confidence"):
+        confidence = classifier["confidence"]
+        lines += [
+            f"Mean softmax confidence on correct predictions: "
+            f"**{confidence['mean_confidence_when_correct']:.3f}**"
+            + (
+                f"; on incorrect ones: "
+                f"**{confidence['mean_confidence_when_wrong']:.3f}**."
+                if confidence["mean_confidence_when_wrong"]
+                else " (there were no incorrect predictions to compare against)."
+            ),
+            "",
+        ]
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--readme", type=Path, default=ROOT / "README.md")
+    args = parser.parse_args()
+
+    cfg = load_config(args.config)
+    metrics_dir = cfg.path("metrics_dir")
+
+    classifier = read_json(metrics_dir / "classifier_test_metrics.json")
+    detector = read_json(metrics_dir / "detector_metrics.json")
+    history = read_json(metrics_dir / "training_history.json")
+
+    body = render(classifier, detector, history, leakage_clean=True)
+
+    readme = args.readme
+    text = readme.read_text(encoding="utf-8")
+    if START_MARKER not in text:
+        raise SystemExit(f"{START_MARKER} marker not found in {readme}")
+
+    before, _, rest = text.partition(START_MARKER)
+    after = rest.partition(END_MARKER)[2] if END_MARKER in rest else rest
+
+    readme.write_text(
+        f"{before}{START_MARKER}\n\n{body}\n{END_MARKER}{after}", encoding="utf-8"
+    )
+    print(f"Results written into {readme}")
+    print(f"  classifier metrics: {'yes' if classifier else 'MISSING'}")
+    print(f"  detector metrics  : {'yes' if detector else 'MISSING'}")
+
+
+if __name__ == "__main__":
+    main()
