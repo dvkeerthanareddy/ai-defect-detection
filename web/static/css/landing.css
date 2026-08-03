@@ -341,45 +341,63 @@
 }
 .feature:hover .feature__icon { transform: scale(1.18) rotate(-6deg); }
 
-/* ---------- showcase gallery -------------------------------------------- */
+/* ---------- defect catalogue cards -------------------------------------- */
 
-.showcase {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 1rem;
+/* Explicitly three across, not auto-fit. There are exactly six categories, and
+   auto-fit resolves to four on a wide screen — which leaves a two-card orphan row.
+   Three columns give two full rows at any desktop width. */
+.dgrid {
+  display: grid; gap: 1rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.shot {
+@media (max-width: 900px) { .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .dgrid { grid-template-columns: 1fr; } }
+
+
+.dcard {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--surface);
-  transition: transform .22s ease, box-shadow .22s ease;
+  transition: transform .22s cubic-bezier(.22,.61,.36,1),
+              box-shadow .22s ease, border-color .22s ease;
 }
-.shot:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
-.shot__frame { position: relative; background: #0a0b0e; aspect-ratio: 1 / 1; }
-.shot__frame img {
+.dcard:hover, .dcard:focus-within {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
+}
+.dcard:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.dcard__frame { position: relative; background: #0a0b0e; aspect-ratio: 16 / 10; }
+.dcard__frame img {
   position: absolute; inset: 0;
   width: 100%; height: 100%; object-fit: cover; display: block;
 }
-/* The annotated frame fades in on hover / focus, so the effect is a real
+/* The annotated frame is stacked on top and faded in, so the card is a genuine
    before-and-after rather than two images side by side. */
-.shot__after { opacity: 0; transition: opacity .32s ease; }
-.shot:hover .shot__after,
-.shot:focus-within .shot__after { opacity: 1; }
-.shot__hint {
+.dcard__after { opacity: 0; transition: opacity .3s ease; }
+.dcard:hover .dcard__after,
+.dcard:focus-within .dcard__after { opacity: 1; }
+
+.dcard__hint {
   position: absolute; right: .5rem; top: .5rem;
   padding: .15rem .5rem; border-radius: 999px;
   background: rgba(10, 11, 14, .82);
-  border: 1px solid rgba(255,255,255,.16);
+  border: 1px solid rgba(255, 255, 255, .16);
   color: var(--on-dark); font-size: .68rem; font-weight: 600;
   transition: opacity .25s ease;
 }
-.shot:hover .shot__hint { opacity: 0; }
-.shot__body { padding: .8rem .9rem; }
-.shot__body h4 { margin: 0 0 .15rem; font-size: .92rem; }
-.shot__body p { margin: 0; font-size: .8rem; color: var(--text-muted); }
-.shot__meta {
-  display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .5rem;
+.dcard:hover .dcard__hint, .dcard:focus-within .dcard__hint { opacity: 0; }
+
+.dcard__body { padding: .9rem 1rem 1rem; }
+.dcard__body h4 { margin: 0 0 .2rem; font-size: 1rem; }
+.dcard__body p { margin: 0 0 .4rem; font-size: .85rem; }
+.dcard__impact {
+  font-size: .8rem; color: var(--text-muted);
+  padding-left: .6rem; border-left: 2px solid var(--accent);
 }
+.dcard__meta { display: flex; gap: .35rem; flex-wrap: wrap; margin-top: .6rem; }
 
 /* ---------- role cards --------------------------------------------------- */
 
@@ -439,11 +457,12 @@
     transform: none !important;
     transition: none !important;
   }
-  .feature:hover, .shot:hover, .role-card:hover, .pstep:hover .pstep__dot {
+  .feature:hover, .role-card:hover, .pstep:hover .pstep__dot {
     transform: none;
   }
-  .shot__after { opacity: 1; }           /* annotated view without hovering */
-  .shot__hint { display: none; }
+  .dcard:hover, .dcard:focus-within { transform: none; }
+  .dcard__after { opacity: 1; }          /* annotated view without hovering */
+  .dcard__hint { display: none; }
 }
 
 /* No-JS fallback: .reveal elements are hidden by default, so if the observer

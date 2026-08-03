@@ -187,48 +187,6 @@
   </div>
 </section>
 
-<!-- ================= SHOWCASE ================= -->
-{% if showcase %}
-<section class="section section--alt">
-  <div class="section__inner">
-    <div class="section__head reveal">
-      <h2>See what the models actually find</h2>
-      <p class="muted">
-        Every pair below is a real held-out test image and the boxes the trained
-        detector drew on it. Hover — or tap — to reveal the model's output.
-      </p>
-    </div>
-
-    <div class="showcase reveal--stagger">
-      {% for shot in showcase %}
-      <figure class="shot" tabindex="0" style="margin:0">
-        <div class="shot__frame">
-          <img src="{{ shot.before }}" loading="lazy"
-               alt="Steel surface with {{ shot.defect }}, before analysis">
-          <img class="shot__after" src="{{ shot.after }}" loading="lazy"
-               alt="The same surface with {{ shot.regions }} detected region(s) outlined">
-          <span class="shot__hint">hover to inspect</span>
-        </div>
-        <figcaption class="shot__body">
-          <h4>{{ shot.defect }}</h4>
-          <p>{{ shot.blurb }}</p>
-          <div class="shot__meta">
-            <span class="badge badge--info">{{ shot.confidence | percent(0) }} confidence</span>
-            {% if shot.regions %}
-              <span class="badge badge--neutral">{{ shot.regions }} region(s)</span>
-            {% else %}
-              <span class="badge badge--warn">no box drawn</span>
-            {% endif %}
-          </div>
-        </figcaption>
-      </figure>
-      {% endfor %}
-    </div>
-
-  </div>
-</section>
-{% endif %}
-
 <!-- ================= PLATFORM CAPABILITIES ================= -->
 <section class="section">
   <div class="section__inner">
@@ -299,17 +257,40 @@
     <div class="section__head reveal">
       <h2>Defects detected</h2>
       <p class="muted">
-        Trained on the six surface defect categories of the NEU-DET benchmark for
-        hot-rolled steel strip.
+        Six surface defect categories on hot-rolled steel strip. Hover any card —
+        or tap on a touch screen — to see what the models actually marked.
       </p>
     </div>
-    <div class="grid grid--3 reveal--stagger">
+    <div class="dgrid reveal--stagger">
       {% for defect in defects %}
-      <div class="defect-card">
-        <h4>{{ defect.name }}</h4>
-        <p class="muted">{{ defect.description }}</p>
-        <span class="badge badge--info">{{ defect.impact }}</span>
-      </div>
+      <article class="dcard" {% if defect.shot %}tabindex="0"{% endif %}>
+        {% if defect.shot %}
+        <div class="dcard__frame">
+          <img src="{{ defect.shot.before }}" loading="lazy"
+               alt="Steel surface showing {{ defect.name | lower }}">
+          <img class="dcard__after" src="{{ defect.shot.after }}" loading="lazy"
+               alt="The same surface with the model's detections marked">
+          <span class="dcard__hint">hover to inspect</span>
+        </div>
+        {% endif %}
+        <div class="dcard__body">
+          <h4>{{ defect.name }}</h4>
+          <p class="muted">{{ defect.description }}</p>
+          <p class="dcard__impact">{{ defect.impact }}</p>
+          {% if defect.shot %}
+          <div class="dcard__meta">
+            <span class="badge badge--info">
+              {{ defect.shot.confidence | percent(0) }} confidence
+            </span>
+            {% if defect.shot.regions %}
+              <span class="badge badge--neutral">{{ defect.shot.regions }} region(s)</span>
+            {% else %}
+              <span class="badge badge--warn">no box drawn</span>
+            {% endif %}
+          </div>
+          {% endif %}
+        </div>
+      </article>
       {% endfor %}
     </div>
   </div>

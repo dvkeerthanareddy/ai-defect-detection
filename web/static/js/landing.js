@@ -120,13 +120,13 @@
     });
   });
 
-  /* ---- showcase: tap to toggle the annotated frame ---------------------
+  /* ---- defect cards: tap to toggle the annotated frame -----------------
      Hover reveals it on a pointer device; touch screens have no hover, so a tap
-     toggles the same class. */
-  document.querySelectorAll(".shot").forEach((shot) => {
+     toggles the same state. */
+  document.querySelectorAll(".dcard").forEach((shot) => {
     shot.addEventListener("click", () => {
-      const after = shot.querySelector(".shot__after");
-      const hint = shot.querySelector(".shot__hint");
+      const after = shot.querySelector(".dcard__after");
+      const hint = shot.querySelector(".dcard__hint");
       if (!after) return;
       const showing = after.style.opacity === "1";
       after.style.opacity = showing ? "" : "1";

@@ -162,14 +162,24 @@ def home(
         or 0
     )
 
+    # The catalogue and the showcase used to be two sections showing the same six
+    # images. Merging the model output into the catalogue cards keeps the
+    # before/after comparison and removes the duplicate section.
+    showcase = load_showcase()
+    by_slug = {entry["defect"]: entry for entry in showcase}
+    defects = [
+        {**defect, "shot": by_slug.get(defect["slug"])}
+        for defect in DEFECT_CATALOGUE
+    ]
+
     return templates.TemplateResponse(
         request,
         "public/home.html",
         {
             "user": user,
             "capabilities": CAPABILITIES,
-            "defects": DEFECT_CATALOGUE,
-            "showcase": load_showcase(),
+            "defects": defects,
+            "showcase": showcase,
             "stats": {
                 "inspections": total_inspections,
                 "defects": defects_found,
