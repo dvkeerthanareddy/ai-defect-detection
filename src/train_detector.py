@@ -86,6 +86,11 @@ def train(cfg: Config, overrides: Dict[str, object], resume: bool = False) -> Pa
             # vertical flip is enabled beyond the Ultralytics default of 0.
             flipud=0.5,
             fliplr=0.5,
+            # Vary the training resolution per batch. The corpus now spans 200px
+            # NEU-DET crops and 2048x1000 GC10-DET plates, so one fixed size
+            # cannot suit both: a punching hole on a full plate is a few pixels
+            # across once downscaled.
+            multi_scale=bool(params.get("multi_scale", False)),
             plots=True,
         )
 

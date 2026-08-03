@@ -7,18 +7,74 @@ project:
   name: ai-steel-defect-detection
   seed: 42
 
-# The six NEU-DET surface defect categories, in a fixed order.
-# Index in this list == integer class id used by both models.
+# Defect taxonomy, in a fixed order. Index in this list == integer class id used
+# by both models, so appending is safe but reordering invalidates trained weights.
+#
+# The first six come from NEU-DET (hot-rolled strip); the rest from GC10-DET
+# (sheet metal, 2048x1000 plates). GC10-DET's own "inclusion" class is merged into
+# the NEU-DET one by dataset_aliases below rather than duplicated here.
 classes:
+  # --- NEU-DET: hot-rolled steel strip -------------------------------------
   - crazing
   - inclusion
   - patches
   - pitted_surface
   - rolled-in_scale
   - scratches
+  # --- GC10-DET: sheet metal surface ---------------------------------------
+  - punching_hole
+  - weld_line
+  - crescent_gap
+  - water_spot
+  - oil_spot
+  - silk_spot
+  - rolled_pit
+  - crease
+  - waist_folding
+
+# Datasets to combine. Each entry is scanned independently and its labels mapped
+# through `aliases` onto the taxonomy above, so a class that two datasets both
+# contain ends up as one class rather than two near-duplicates.
+datasets:
+  - name: NEU-DET
+    dir: data/raw/NEU-DET
+    aliases: {}
+  - name: GC10-DET
+    dir: data/raw/GC10-DET
+    # GC10-DET labels everything in pinyin and sorts images into numbered
+    # folders, so both spellings are mapped onto the shared taxonomy. Its
+    # "7_yiwu" (foreign object) is merged into the NEU-DET `inclusion` class.
+    aliases:
+      # Numbered image folders — the primary label used by the classifier.
+      "1": punching_hole
+      "2": weld_line
+      "3": crescent_gap
+      "4": water_spot
+      "5": oil_spot
+      "6": silk_spot
+      "7": inclusion
+      "8": rolled_pit
+      "9": crease
+      "10": waist_folding
+      # Pinyin names as they appear in the VOC XML — used for bounding boxes.
+      1_chongkong: punching_hole
+      2_hanfeng: weld_line
+      3_yueyawan: crescent_gap
+      4_shuiban: water_spot
+      5_youban: oil_spot
+      6_siban: silk_spot
+      7_yiwu: inclusion
+      8_yahen: rolled_pit
+      9_zhehen: crease
+      # The dataset ships both spellings of class 10; the trailing "d" is a typo
+      # in the source annotations, not a separate defect.
+      10_yaozhe: waist_folding
+      10_yaozhed: waist_folding
 
 paths:
-  raw_dir: data/raw/NEU-DET          # dataset as downloaded
+  # Kept for backwards compatibility and for the single-dataset scripts; the
+  # multi-dataset list above takes precedence when present.
+  raw_dir: data/raw/NEU-DET
   processed_dir: data/processed      # train/val/test image folders
   yolo_dir: data/yolo                # YOLO-format copy (images + labels)
   models_dir: models
@@ -58,13 +114,17 @@ classifier:
 
 detector:
   model: yolov8n.pt             # nano keeps CPU/MPS training feasible
-  # NEU-DET images are natively 200x200. The YOLO default of 640 would upscale
-  # them 3x, costing ~4x the compute for no additional detail. 320 is the
-  # smallest multiple of 32 that still leaves headroom above native resolution.
-  image_size: 320
-  batch_size: 16
-  epochs: 50
+  # 640, not the 320 that suited NEU-DET alone. GC10-DET plates are 2048x1000
+  # with defects that occupy a small fraction of the frame; downscaling those to
+  # 320 erases a punching hole entirely. NEU-DET's 200px crops are upscaled as a
+  # result, which costs compute but does not lose information.
+  image_size: 640
+  batch_size: 8                 # halved: 640px activations are ~4x 320px
+  epochs: 60
   patience: 15
+  # Randomly varies image size +/-50% per batch during training, so one model
+  # copes with both a 200px crop and a defect a few pixels across on a full plate.
+  multi_scale: true
 
 inference:
   # ---- decision bands ------------------------------------------------------

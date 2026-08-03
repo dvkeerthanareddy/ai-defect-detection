@@ -37,9 +37,9 @@
       <li>
         <strong>Classification — {{ pipeline.backbone }}</strong>
         <p class="muted small" style="margin:.2rem 0 0">
-          Answers <em>what</em> the defect is, across
-          {{ pipeline.classes | length }} categories:
-          {{ pipeline.classes | join(', ') }}.
+          Answers <em>what</em> the defect is, across {{ pipeline.classes | length }}
+          categories spanning rolled-strip surface faults, sheet forming damage and
+          surface contamination.
         </p>
       </li>
       <li>
@@ -155,25 +155,36 @@
           detector alone is unreliable on whole-surface texture defects, where
           there is no single tight box to draw. The measured gap is stark:
         </p>
+        {% if detector_metrics and detector_metrics.per_class_mAP50 %}
+        {% set ranked = detector_metrics.per_class_mAP50 | dictsort(by='value', reverse=true) %}
         <div class="table-wrap">
           <table class="data" style="margin-top:.5rem">
             <thead><tr><th>Defect</th><th class="right">Detection mAP@50</th></tr></thead>
             <tbody>
-              <tr><td>patches</td><td class="right">0.923</td></tr>
-              <tr><td>scratches</td><td class="right">0.913</td></tr>
-              <tr><td>inclusion</td><td class="right">0.855</td></tr>
-              <tr><td>pitted_surface</td><td class="right">0.773</td></tr>
-              <tr><td>rolled-in_scale</td><td class="right">0.679</td></tr>
-              <tr><td><strong>crazing</strong></td><td class="right"><strong>0.394</strong></td></tr>
+              {% for name, score in ranked %}
+              <tr>
+                <td>{{ name }}</td>
+                <td class="right">{{ '%.3f' | format(score) }}</td>
+              </tr>
+              {% endfor %}
             </tbody>
           </table>
         </div>
         <p class="muted small" style="margin-top:.6rem">
-          Crazing is a crack network spread across the whole surface. The detector
-          nearly fails on it; the classifier identifies it confidently. Running
-          both, and naming the case where a defect is classified but not localised,
-          is why the system stays useful across all six categories.
+          {% set best = ranked | first %}{% set worst = ranked | last %}
+          <strong>{{ best[0] }}</strong> localises at {{ '%.3f' | format(best[1]) }},
+          <strong>{{ worst[0] }}</strong> at only {{ '%.3f' | format(worst[1]) }}.
+          Sharply bounded defects are far easier to box than diffuse texture — which
+          is why the classifier runs alongside the detector rather than being
+          replaced by it, and why a defect that is classified but never localised is
+          reported as <em>unlocalised</em> instead of as a clean surface.
         </p>
+        {% else %}
+        <p class="muted small">
+          Per-class detection scores appear here once the detector has finished
+          training.
+        </p>
+        {% endif %}
       </div>
 
       <div class="card">
@@ -192,9 +203,17 @@
         </p>
         <p class="muted small">
           The split was rebuilt to cluster near-duplicates and assign whole
-          clusters to one split. Held-out accuracy settled at a genuine
-          <strong>98.5%</strong> instead of an inflated 100%. The audit runs in
-          continuous integration and fails the build if leakage reappears.
+          clusters to one split. On that original six-class corpus, held-out
+          accuracy settled at a genuine <strong>98.5%</strong> instead of an
+          inflated 100%.
+        </p>
+        <p class="muted small">
+          The work became far more valuable when a second industrial dataset was
+          added. The combined corpus holds over <strong>15,000</strong>
+          near-duplicate pairs — the newer images are consecutive frames off a
+          production line — and not one of them spans a split. A per-image split
+          would have leaked badly enough to make any reported score meaningless.
+          The audit runs on every commit and fails the build if leakage reappears.
         </p>
       </div>
     </div>
@@ -203,14 +222,21 @@
       <div class="card">
         <h3>Measured performance</h3>
         <dl class="kv" style="margin-top:.5rem">
-          <dt>Accuracy</dt><dd>98.5%</dd>
-          <dt>Macro F1</dt><dd>0.985</dd>
-          <dt>mAP@50</dt><dd>0.756</dd>
-          <dt>mAP@50-95</dt><dd>0.419</dd>
+          {% if classifier_metrics %}
+          <dt>Accuracy</dt><dd>{{ classifier_metrics.accuracy | percent }}</dd>
+          <dt>Macro F1</dt><dd>{{ '%.3f' | format(classifier_metrics.macro_f1) }}</dd>
+          <dt>Test images</dt><dd>{{ classifier_metrics.num_images }}</dd>
+          {% endif %}
+          {% if detector_metrics %}
+          <dt>mAP@50</dt><dd>{{ '%.3f' | format(detector_metrics.mAP50) }}</dd>
+          <dt>mAP@50-95</dt><dd>{{ '%.3f' | format(detector_metrics.mAP50_95) }}</dd>
+          {% endif %}
           <dt>Classes</dt><dd>{{ pipeline.classes | length }}</dd>
         </dl>
         <p class="muted small" style="margin:.6rem 0 0">
-          Held-out split of the NEU-DET benchmark, after the leakage fix.
+          Held-out split, after the leakage fix. Read from the metrics the training
+          scripts wrote, not transcribed — a hardcoded score goes stale the first
+          time the model is retrained.
         </p>
       </div>
 

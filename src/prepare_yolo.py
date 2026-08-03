@@ -124,6 +124,14 @@ def build(cfg: Config, use_symlinks: bool) -> Optional[Path]:
     classes = cfg.classes
     class_lookup = {_normalise(name): idx for idx, name in enumerate(classes)}
 
+    # Fold every dataset's alias map in, so a VOC <name> written in another
+    # dataset's vocabulary resolves to the shared class id instead of being
+    # counted as an unknown class and dropped.
+    for dataset in cfg.datasets:
+        for source, target in (dataset.get("aliases") or {}).items():
+            if target in classes:
+                class_lookup[_normalise(str(source))] = classes.index(target)
+
     rows = read_manifest(cfg.path("metrics_dir") / "manifest.csv")
     annotated = [r for r in rows if r["annotation_path"]]
     if not annotated:

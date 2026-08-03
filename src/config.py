@@ -55,6 +55,29 @@ class Config:
     def inference(self) -> Dict[str, Any]:
         return self.raw["inference"]
 
+    @property
+    def datasets(self) -> List[Dict[str, Any]]:
+        """Datasets to combine, each with its alias map resolved to a real path.
+
+        Falls back to a single entry built from ``paths.raw_dir`` so the older
+        single-dataset scripts and configs keep working unchanged.
+        """
+        entries = self.raw.get("datasets")
+        if not entries:
+            return [{"name": "default", "dir": self.path("raw_dir"), "aliases": {}}]
+
+        resolved = []
+        for entry in entries:
+            directory = Path(entry["dir"])
+            resolved.append(
+                {
+                    "name": entry.get("name", directory.name),
+                    "dir": directory if directory.is_absolute() else ROOT / directory,
+                    "aliases": entry.get("aliases") or {},
+                }
+            )
+        return resolved
+
     def path(self, key: str) -> Path:
         """Resolve a key from the ``paths`` section against the repo root."""
         value = self.raw["paths"][key]

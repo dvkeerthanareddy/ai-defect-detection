@@ -85,14 +85,25 @@ def index_annotations(raw_dir: Path) -> Dict[str, Path]:
 
 
 def discover_images(
-    raw_dir: Path, classes: List[str]
+    raw_dir: Path, classes: List[str], aliases: Optional[Dict[str, str]] = None
 ) -> Tuple[Dict[str, List[Path]], List[Path]]:
     """Group every image under ``raw_dir`` by inferred class.
 
-    Returns the grouping plus any images that could not be assigned a class,
-    so the caller can warn instead of silently dropping data.
+    ``aliases`` maps a dataset's own label spelling onto the shared taxonomy, so
+    two datasets that both contain "inclusion" collapse into one class instead of
+    becoming two near-identical ones. Alias keys are matched with the same
+    separator- and case-insensitive normalisation as class names.
+
+    Returns the grouping plus any images that could not be assigned a class, so
+    the caller can warn instead of silently dropping data.
     """
     lookup = build_class_lookup(classes)
+    # Aliases are folded into the same lookup table, so a dataset folder named
+    # "welding_line" resolves to the canonical "weld_line" in one step.
+    for source, target in (aliases or {}).items():
+        if target in classes:
+            lookup[_normalise(source)] = target
+
     grouped: Dict[str, List[Path]] = defaultdict(list)
     unmatched: List[Path] = []
 
@@ -106,6 +117,45 @@ def discover_images(
             unmatched.append(path)
 
     return grouped, unmatched
+
+
+def discover_all(
+    datasets: List[Dict[str, object]], classes: List[str]
+) -> Tuple[Dict[str, List[Path]], List[Path], Dict[str, Dict[str, int]]]:
+    """Scan every configured dataset and merge the results into one grouping.
+
+    Returns ``(grouped, unmatched, per_dataset_counts)``. The per-dataset counts
+    are reported so it is obvious which corpus contributed which classes — a
+    combined model whose numbers move should be traceable to the data behind it.
+    """
+    grouped: Dict[str, List[Path]] = defaultdict(list)
+    unmatched: List[Path] = []
+    per_dataset: Dict[str, Dict[str, int]] = {}
+
+    for dataset in datasets:
+        directory = dataset["dir"]
+        name = str(dataset["name"])
+        if not Path(directory).exists():
+            print(f"  {name}: not present at {directory}, skipped")
+            per_dataset[name] = {}
+            continue
+
+        found, missed = discover_images(
+            Path(directory), classes, dataset.get("aliases")  # type: ignore[arg-type]
+        )
+        counts = {label: len(paths) for label, paths in sorted(found.items())}
+        per_dataset[name] = counts
+        total = sum(counts.values())
+        print(
+            f"  {name}: {total} image(s) across {len(counts)} class(es)"
+            + (f", {len(missed)} unmatched" if missed else "")
+        )
+
+        for label, paths in found.items():
+            grouped[label].extend(paths)
+        unmatched.extend(missed)
+
+    return grouped, unmatched, per_dataset
 
 
 def average_hash(path: Path, size: int = 16) -> Optional[np.ndarray]:
@@ -330,15 +380,16 @@ def main() -> None:
     cfg: Config = load_config(args.config)
     set_seed(cfg.seed)
 
-    raw_dir = cfg.path("raw_dir")
-    if not raw_dir.exists():
+    datasets = cfg.datasets
+    if not any(Path(d["dir"]).exists() for d in datasets):
+        listed = "\n  ".join(f"{d['name']}: {d['dir']}" for d in datasets)
         raise SystemExit(
-            f"Raw dataset not found at {raw_dir}\n"
+            f"No configured dataset was found:\n  {listed}\n"
             "Run `python scripts/download_dataset.py` first (see README)."
         )
 
-    print(f"Scanning {raw_dir} ...")
-    grouped, unmatched = discover_images(raw_dir, cfg.classes)
+    print(f"Scanning {len(datasets)} dataset(s) ...")
+    grouped, unmatched, per_dataset = discover_all(datasets, cfg.classes)
     if not grouped:
         raise SystemExit(
             "No images matched any known class. Check that the download "
@@ -349,7 +400,12 @@ def main() -> None:
         for path in unmatched[:5]:
             print(f"  - {path}")
 
-    annotations = index_annotations(raw_dir)
+    # Annotations are indexed across every dataset directory, since each ships its
+    # own XML tree.
+    annotations: Dict[str, Path] = {}
+    for dataset in datasets:
+        if Path(dataset["dir"]).exists():
+            annotations.update(index_annotations(Path(dataset["dir"])))
 
     group_duplicates_enabled = bool(
         cfg.split.get("group_near_duplicates", False) and not args.no_dedupe
@@ -372,6 +428,12 @@ def main() -> None:
     )
 
     summarise(assignment, grouped, annotations, duplicate_counts)
+
+    if len(per_dataset) > 1:
+        print("\nContribution by dataset:")
+        for name, counts in per_dataset.items():
+            total = sum(counts.values())
+            print(f"  {name:<12}{total:>6} image(s)  {len(counts)} class(es)")
     print(f"\nClassification folders: {processed_dir}")
     print(f"Manifest: {cfg.path('metrics_dir') / 'manifest.csv'}")
 

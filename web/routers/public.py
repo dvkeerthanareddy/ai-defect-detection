@@ -22,42 +22,117 @@ router = APIRouter(tags=["public"])
 
 # The six categories the deployed models were trained on, with the plain-language
 # explanation an operator (or a visiting customer) would need.
+# Every category the deployed models are trained on, with the plain-language
+# explanation an operator (or a visiting customer) would need. Grouped by the
+# corpus each came from, because the two describe different process stages.
 DEFECT_CATALOGUE = [
+    # --- hot-rolled strip surface (NEU-DET) ----------------------------------
     {
         "name": "Crazing",
         "slug": "crazing",
+        "group": "Rolled strip surface",
         "description": "Fine network of surface cracks, usually caused by thermal stress during cooling.",
         "impact": "Weakens the surface and propagates under load.",
     },
     {
         "name": "Inclusion",
         "slug": "inclusion",
-        "description": "Non-metallic material rolled into the surface during processing.",
+        "group": "Rolled strip surface",
+        "description": "Non-metallic material or foreign matter rolled into the surface.",
         "impact": "Creates stress concentrations and rejects coating adhesion.",
     },
     {
         "name": "Patches",
         "slug": "patches",
+        "group": "Rolled strip surface",
         "description": "Irregular discoloured regions from uneven oxide or coating coverage.",
         "impact": "Cosmetic rejection and inconsistent corrosion resistance.",
     },
     {
         "name": "Pitted surface",
         "slug": "pitted_surface",
+        "group": "Rolled strip surface",
         "description": "Clusters of small cavities, typically corrosion related.",
         "impact": "Reduces effective thickness and seeds further corrosion.",
     },
     {
         "name": "Rolled-in scale",
         "slug": "rolled-in_scale",
+        "group": "Rolled strip surface",
         "description": "Oxide scale pressed into the strip by the rolling mill.",
         "impact": "Flakes off downstream, damaging tooling and finish.",
     },
     {
         "name": "Scratches",
         "slug": "scratches",
+        "group": "Rolled strip surface",
         "description": "Linear mechanical damage from handling or tooling contact.",
         "impact": "Directional weakness and visible finish defects.",
+    },
+    # --- sheet metal, full-plate imagery (GC10-DET) --------------------------
+    {
+        "name": "Punching hole",
+        "slug": "punching_hole",
+        "group": "Sheet forming and handling",
+        "description": "Hole punched through the sheet by a press misfeed or tooling fault.",
+        "impact": "Structural discontinuity — the affected length is scrapped.",
+    },
+    {
+        "name": "Weld line",
+        "slug": "weld_line",
+        "group": "Sheet forming and handling",
+        "description": "Visible seam where two coils were joined before processing.",
+        "impact": "Properties differ across the seam; usually trimmed out.",
+    },
+    {
+        "name": "Crescent gap",
+        "slug": "crescent_gap",
+        "group": "Sheet forming and handling",
+        "description": "Crescent-shaped loss of material at the strip edge.",
+        "impact": "Edge cracks initiate here and propagate during forming.",
+    },
+    {
+        "name": "Crease",
+        "slug": "crease",
+        "group": "Sheet forming and handling",
+        "description": "Fold mark left by mishandling or uneven coiling.",
+        "impact": "Permanent deformation; the sheet fails on forming.",
+    },
+    {
+        "name": "Waist folding",
+        "slug": "waist_folding",
+        "group": "Sheet forming and handling",
+        "description": "Transverse fold running across the width of the strip.",
+        "impact": "Severe geometric defect — normally scrap.",
+    },
+    {
+        "name": "Rolled pit",
+        "slug": "rolled_pit",
+        "group": "Sheet forming and handling",
+        "description": "Depression pressed into the surface by debris carried on a roll.",
+        "impact": "Repeats at the roll circumference and thins the section locally.",
+    },
+    # --- surface contamination (GC10-DET) -----------------------------------
+    {
+        "name": "Water spot",
+        "slug": "water_spot",
+        "group": "Surface contamination",
+        "description": "Residual water marks left after cooling or rinsing.",
+        "impact": "Staining, and a localised corrosion risk in storage.",
+    },
+    {
+        "name": "Oil spot",
+        "slug": "oil_spot",
+        "group": "Surface contamination",
+        "description": "Lubricant or hydraulic oil contamination on the surface.",
+        "impact": "Paint and coating adhesion fails over the affected area.",
+    },
+    {
+        "name": "Silk spot",
+        "slug": "silk_spot",
+        "group": "Surface contamination",
+        "description": "Fine silk-like streaking from uneven rolling or lubrication.",
+        "impact": "Cosmetic rejection on any visible-surface application.",
     },
 ]
 
@@ -66,7 +141,7 @@ CAPABILITIES = [
         "title": "Automated classification",
         "icon": "🔍",
         "body": (
-            "A fine-tuned convolutional network identifies which of six defect "
+            "A fine-tuned convolutional network identifies which of fifteen defect "
             "categories is present, replacing a subjective visual judgement with a "
             "repeatable one."
         ),
@@ -167,10 +242,19 @@ def home(
     # before/after comparison and removes the duplicate section.
     showcase = load_showcase()
     by_slug = {entry["defect"]: entry for entry in showcase}
-    defects = [
-        {**defect, "shot": by_slug.get(defect["slug"])}
-        for defect in DEFECT_CATALOGUE
-    ]
+
+    # Grouped for display: fifteen ungrouped cards is a wall, and the groups say
+    # something real — they are different process stages, not arbitrary buckets.
+    grouped_defects: List[dict] = []
+    for defect in DEFECT_CATALOGUE:
+        entry = {**defect, "shot": by_slug.get(defect["slug"])}
+        # Deliberately not called "items": in a Jinja template `group.items`
+        # resolves to the dict's own .items method rather than this key, and
+        # `group.items | length` then fails on a bound method.
+        if not grouped_defects or grouped_defects[-1]["name"] != defect["group"]:
+            grouped_defects.append({"name": defect["group"], "defects": [entry]})
+        else:
+            grouped_defects[-1]["defects"].append(entry)
 
     return templates.TemplateResponse(
         request,
@@ -178,7 +262,8 @@ def home(
         {
             "user": user,
             "capabilities": CAPABILITIES,
-            "defects": defects,
+            "defect_groups": grouped_defects,
+            "defects": DEFECT_CATALOGUE,
             "showcase": showcase,
             "stats": {
                 "inspections": total_inspections,
@@ -188,6 +273,20 @@ def home(
             "models": models_available(),
         },
     )
+
+
+METRICS_DIR = Path(__file__).resolve().parent.parent.parent / "reports" / "metrics"
+
+
+def _read_metrics(filename: str) -> Optional[dict]:
+    path = METRICS_DIR / filename
+    if not path.exists():
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (json.JSONDecodeError, OSError):
+        return None
 
 
 @router.get("/technology", response_class=HTMLResponse)
@@ -206,5 +305,10 @@ def technology(
             "user": user,
             "models": models_available(),
             "pipeline": pipeline_summary(),
+            # Read from the files the training scripts actually wrote, rather than
+            # transcribed into the template — a hardcoded score goes stale the
+            # first time the model is retrained.
+            "classifier_metrics": _read_metrics("classifier_test_metrics.json"),
+            "detector_metrics": _read_metrics("detector_metrics.json"),
         },
     )

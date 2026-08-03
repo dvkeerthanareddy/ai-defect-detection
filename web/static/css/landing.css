@@ -343,6 +343,16 @@
 
 /* ---------- defect catalogue cards -------------------------------------- */
 
+.group-label {
+  display: flex; align-items: baseline; gap: .6rem;
+  margin: 0 0 .85rem;
+  font-size: .8rem; text-transform: uppercase; letter-spacing: .07em;
+  color: var(--text-muted);
+  padding-bottom: .45rem; border-bottom: 1px solid var(--border);
+}
+.group-label span { text-transform: none; letter-spacing: 0; margin-left: auto; }
+
+
 /* Explicitly three across, not auto-fit. There are exactly six categories, and
    auto-fit resolves to four on a wide screen — which leaves a two-card orphan row.
    Three columns give two full rows at any desktop width. */

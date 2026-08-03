@@ -29,7 +29,7 @@
         <span class="rotator__item">inclusions</span>
         <span class="rotator__item">patches</span>
         <span class="rotator__item">pitting</span>
-        <span class="rotator__item">scale</span>
+        <span class="rotator__item">weld lines</span>
       </span></span>
       <span class="sr-only">surface defects</span>
       before it leaves the mill.
@@ -107,12 +107,12 @@
       <span class="metric__note">YOLOv8n, 6 classes</span>
     </div>
     <div class="metric">
-      <span class="metric__value" data-count-to="6">6</span>
+      <span class="metric__value" data-count-to="15">15</span>
       <span class="metric__label">Defect categories</span>
-      <span class="metric__note">NEU-DET benchmark</span>
+      <span class="metric__note">two industrial datasets</span>
     </div>
     <div class="metric">
-      <span class="metric__value" data-count-to="1800">1800</span>
+      <span class="metric__value" data-count-to="4112">4112</span>
       <span class="metric__label">Training images</span>
       <span class="metric__note">deduplicated, audited</span>
     </div>
@@ -145,7 +145,7 @@
       <div class="pstep">
         <div class="pstep__dot">2</div>
         <h4>Classify</h4>
-        <p>ResNet18 answers <em>which</em> of six defects is present.</p>
+        <p>ResNet18 answers <em>which</em> of fifteen defects is present.</p>
       </div>
       <div class="pstep">
         <div class="pstep__dot">3</div>
@@ -257,42 +257,51 @@
     <div class="section__head reveal">
       <h2>Defects detected</h2>
       <p class="muted">
-        Six surface defect categories on hot-rolled steel strip. Hover any card —
-        or tap on a touch screen — to see what the models actually marked.
+        Fifteen categories across three process stages — from a few-pixel rolled
+        pit to a fold running the full width of the strip. Hover any card that has
+        an image, or tap on a touch screen, to see what the models marked.
       </p>
     </div>
-    <div class="dgrid reveal--stagger">
-      {% for defect in defects %}
-      <article class="dcard" {% if defect.shot %}tabindex="0"{% endif %}>
-        {% if defect.shot %}
-        <div class="dcard__frame">
-          <img src="{{ defect.shot.before }}" loading="lazy"
-               alt="Steel surface showing {{ defect.name | lower }}">
-          <img class="dcard__after" src="{{ defect.shot.after }}" loading="lazy"
-               alt="The same surface with the model's detections marked">
-          <span class="dcard__hint">hover to inspect</span>
-        </div>
-        {% endif %}
-        <div class="dcard__body">
-          <h4>{{ defect.name }}</h4>
-          <p class="muted">{{ defect.description }}</p>
-          <p class="dcard__impact">{{ defect.impact }}</p>
+
+    {% for group in defect_groups %}
+    <div class="reveal" style="margin-bottom:2rem">
+      <h3 class="group-label">{{ group.name }}
+        <span class="muted small">{{ group.defects | length }} categories</span>
+      </h3>
+      <div class="dgrid reveal--stagger">
+        {% for defect in group.defects %}
+        <article class="dcard" {% if defect.shot %}tabindex="0"{% endif %}>
           {% if defect.shot %}
-          <div class="dcard__meta">
-            <span class="badge badge--info">
-              {{ defect.shot.confidence | percent(0) }} confidence
-            </span>
-            {% if defect.shot.regions %}
-              <span class="badge badge--neutral">{{ defect.shot.regions }} region(s)</span>
-            {% else %}
-              <span class="badge badge--warn">no box drawn</span>
-            {% endif %}
+          <div class="dcard__frame">
+            <img src="{{ defect.shot.before }}" loading="lazy"
+                 alt="Steel surface showing {{ defect.name | lower }}">
+            <img class="dcard__after" src="{{ defect.shot.after }}" loading="lazy"
+                 alt="The same surface with the model's detections marked">
+            <span class="dcard__hint">hover to inspect</span>
           </div>
           {% endif %}
-        </div>
-      </article>
-      {% endfor %}
+          <div class="dcard__body">
+            <h4>{{ defect.name }}</h4>
+            <p class="muted">{{ defect.description }}</p>
+            <p class="dcard__impact">{{ defect.impact }}</p>
+            {% if defect.shot %}
+            <div class="dcard__meta">
+              <span class="badge badge--info">
+                {{ defect.shot.confidence | percent(0) }} confidence
+              </span>
+              {% if defect.shot.regions %}
+                <span class="badge badge--neutral">{{ defect.shot.regions }} region(s)</span>
+              {% else %}
+                <span class="badge badge--warn">no box drawn</span>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
     </div>
+    {% endfor %}
   </div>
 </section>
 

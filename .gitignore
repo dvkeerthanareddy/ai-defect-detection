@@ -45,3 +45,4 @@ reports/yolo_runs/
 
 # Web app runtime data (SQLite DB, uploaded and annotated images)
 web/data/
+data/raw/gc10det.zip
