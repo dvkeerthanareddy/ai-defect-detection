@@ -30,32 +30,44 @@
       <button type="submit" class="btn btn--primary btn--block">Sign in</button>
     </form>
 
-    {# Demo accounts are listed only outside production so a reviewer can try the
-       role separation without being handed credentials out of band. #}
+    {# One-click demo sign-in, only outside production.
+
+       Each button is its own tiny form carrying the credentials as hidden fields
+       and posting straight to /login. That means it works with JavaScript
+       disabled and needs no client-side script at all — a JS handler that filled
+       the fields would be more code doing strictly less. #}
     {% if not settings.is_production %}
-    <details class="demo-creds">
-      <summary><strong>Demo access</strong></summary>
-      <p class="muted" style="margin:.35rem 0 0">
-        Each role sees a different system.
-      </p>
-      <table>
-        <tr>
-          <td><code>admin</code></td>
-          <td><code>Admin!2345</code></td>
-          <td><span class="role-pill role-pill--admin">Administrator</span></td>
-        </tr>
-        <tr>
-          <td><code>qa.manager</code></td>
-          <td><code>Review!2345</code></td>
-          <td><span class="role-pill role-pill--qa_manager">QA Manager</span></td>
-        </tr>
-        <tr>
-          <td><code>operator</code></td>
-          <td><code>Operate!2345</code></td>
-          <td><span class="role-pill role-pill--operator">Operator</span></td>
-        </tr>
-      </table>
-    </details>
+    <div class="demo-signin">
+      <div class="demo-signin__head">
+        <span>Demo sign-in</span>
+        <small class="muted">one click — each role sees a different system</small>
+      </div>
+
+      {% for account in demo_accounts %}
+      <form method="post" action="/login" class="demo-signin__form">
+        <input type="hidden" name="username" value="{{ account.username }}">
+        <input type="hidden" name="password" value="{{ account.password }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <button type="submit" class="demo-btn demo-btn--{{ account.role }}">
+          <span class="demo-btn__role">{{ account.label }}</span>
+          <span class="demo-btn__desc">{{ account.blurb }}</span>
+          <span class="demo-btn__go" aria-hidden="true">→</span>
+        </button>
+      </form>
+      {% endfor %}
+
+      <details class="demo-signin__creds">
+        <summary>Show credentials</summary>
+        <table>
+          {% for account in demo_accounts %}
+          <tr>
+            <td><code>{{ account.username }}</code></td>
+            <td><code>{{ account.password }}</code></td>
+          </tr>
+          {% endfor %}
+        </table>
+      </details>
+    </div>
     {% endif %}
   </div>
 </div>

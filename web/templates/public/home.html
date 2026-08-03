@@ -12,64 +12,84 @@
 </h1>
 
 <!-- ================= HERO ================= -->
-<section class="hero">
-  <div class="hero__inner">
-    <div>
-      <span class="hero__eyebrow">Computer vision for steel quality</span>
-      <h1>Catch surface defects before they leave the mill.</h1>
-      <p class="lead">
-        {{ settings.app_name }} replaces manual visual inspection of hot-rolled
-        steel with an AI pipeline that identifies the defect, marks exactly where
-        it is, and issues an auditable PASS / FAIL / REVIEW decision — escalating
-        to a quality engineer wherever the model is unsure.
-      </p>
-      <div class="hero__actions">
-        {% if user %}
-          <a href="/dashboard" class="btn btn--primary">Go to dashboard</a>
-          <a href="/inspection/new" class="btn btn--ghost">Run an inspection</a>
-        {% else %}
-          <a href="/login" class="btn btn--primary">Sign in to the platform</a>
-          <a href="#how" class="btn btn--ghost">See how it works</a>
-        {% endif %}
-      </div>
+<section class="hero hero--center">
+  {# Decorative scan-grid: horizontal rules sweeping down behind the copy, so the
+     page reads as "instrument" without needing a screenshot pinned beside it. #}
+  <div class="hero__grid" aria-hidden="true"></div>
+  <div class="hero__glow" aria-hidden="true"></div>
+
+  <div class="hero__center">
+    <span class="hero__eyebrow">Computer vision for steel quality</span>
+
+    <h1>
+      Catch
+      <span class="rotator" aria-hidden="true"><span class="rotator__list">
+        <span class="rotator__item">crazing</span>
+        <span class="rotator__item">scratches</span>
+        <span class="rotator__item">inclusions</span>
+        <span class="rotator__item">patches</span>
+        <span class="rotator__item">pitting</span>
+        <span class="rotator__item">scale</span>
+      </span></span>
+      <span class="sr-only">surface defects</span>
+      before it leaves the mill.
+    </h1>
+
+    <p class="lead">
+      {{ settings.app_name }} replaces manual visual inspection of hot-rolled steel
+      with an AI pipeline that identifies the defect, marks exactly where it is, and
+      issues an auditable PASS / FAIL / REVIEW decision — escalating to a quality
+      engineer wherever the model is unsure.
+    </p>
+
+    <div class="hero__actions">
+      {% if user %}
+        <a href="/dashboard" class="btn btn--primary btn--lg">Go to dashboard</a>
+        <a href="/inspection/new" class="btn btn--ghost btn--lg">Run an inspection</a>
+      {% else %}
+        <a href="/login" class="btn btn--primary btn--lg">Sign in to the platform</a>
+        <a href="#how" class="btn btn--ghost btn--lg">See how it works</a>
+      {% endif %}
     </div>
 
-    <div class="hero__panel">
-      {% if showcase %}
-        {% set lead = showcase[0] %}
-        <div class="scanner">
-          <img src="{{ lead.before }}" alt="Raw steel surface before inspection">
-          <img class="scanner__after" src="{{ lead.after }}"
-               alt="The same surface with detected defects outlined">
-          <span class="scanner__beam" aria-hidden="true"></span>
-          <span class="scanner__tag">
-            live model output · {{ lead.defect }} · {{ lead.confidence | percent(0) }}
-          </span>
-        </div>
-        <p class="small" style="margin:.7rem 0 0; color:var(--on-dark-dim)">
-          Real output from the trained detector on a held-out test image — not a
-          mock-up.
-        </p>
-      {% else %}
-        <div class="hero__stats">
-          <div class="stat">
-            <span class="stat__value">6</span>
-            <span class="stat__label">Defect classes</span>
-          </div>
-        </div>
-      {% endif %}
-      <div class="divider" style="background: rgba(255,255,255,.14)"></div>
-      <p class="small" style="margin:0; color:var(--on-dark-muted)">
-        <strong>Model status</strong><br>
-        {{ '🟢' if models.classifier else '🔴' }} Classification model
-        {{ 'online' if models.classifier else 'not installed' }}<br>
-        {{ '🟢' if models.detector else '🔴' }} Localisation model
-        {{ 'online' if models.detector else 'not installed' }}<br>
-        <span style="color:var(--on-dark-dim)">Inference device: {{ models.device }}</span>
-      </p>
+    {# The old right-hand panel carried model status; keep the signal, drop the box. #}
+    <div class="status-strip">
+      <span class="status-chip">
+        <i class="dot {{ 'dot--on' if models.classifier else 'dot--off' }}"></i>
+        Classification {{ 'online' if models.classifier else 'offline' }}
+      </span>
+      <span class="status-chip">
+        <i class="dot {{ 'dot--on' if models.detector else 'dot--off' }}"></i>
+        Localisation {{ 'online' if models.detector else 'offline' }}
+      </span>
+      <span class="status-chip status-chip--quiet">{{ models.device }}</span>
     </div>
   </div>
 </section>
+
+{# ---------- full-bleed marquee of real model output ---------------------- #}
+{% if showcase %}
+<section class="marquee" aria-label="Examples of detected defects">
+  <div class="marquee__track">
+    {# The list is rendered twice so the translate can loop seamlessly. #}
+    {% for pass in [1, 2] %}
+      {% for shot in showcase %}
+      <figure class="tile" {% if pass == 2 %}aria-hidden="true"{% endif %}>
+        <img src="{{ shot.after }}" loading="lazy"
+             alt="{{ shot.defect }} detected on a steel surface">
+        <figcaption>
+          <strong>{{ shot.defect }}</strong>
+          <span>{{ shot.confidence | percent(0) }}</span>
+        </figcaption>
+      </figure>
+      {% endfor %}
+    {% endfor %}
+  </div>
+  <p class="marquee__note">
+    Real output from the trained models on held-out test images.
+  </p>
+</section>
+{% endif %}
 
 <!-- ================= METRIC BAND ================= -->
 <section class="metric-band">

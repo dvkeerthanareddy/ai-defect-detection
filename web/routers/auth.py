@@ -17,6 +17,34 @@ from web.templating import templates
 router = APIRouter(tags=["auth"])
 
 
+# Kept next to the login view rather than imported from web.seed, so a deployment
+# that seeded different accounts can change this in one obvious place. Rendered
+# only when APP_ENV is not production.
+DEMO_ACCOUNTS = [
+    {
+        "username": "operator",
+        "password": "Operate!2345",
+        "role": "operator",
+        "label": "Operator",
+        "blurb": "Inspect surfaces, see your own history",
+    },
+    {
+        "username": "qa.manager",
+        "password": "Review!2345",
+        "role": "qa_manager",
+        "label": "QA Manager",
+        "blurb": "Review verdicts, read plant analytics",
+    },
+    {
+        "username": "admin",
+        "password": "Admin!2345",
+        "role": "admin",
+        "label": "Administrator",
+        "blurb": "Manage users, read the audit log",
+    },
+]
+
+
 def _safe_next(target: Optional[str]) -> str:
     """Only allow same-site relative redirects.
 
@@ -37,7 +65,13 @@ def login_form(
     if user is not None:
         return RedirectResponse("/dashboard", status_code=status.HTTP_303_SEE_OTHER)
     return templates.TemplateResponse(
-        request, "auth/login.html", {"next": next or "", "user": None}
+        request,
+        "auth/login.html",
+        {
+            "next": next or "",
+            "user": None,
+            "demo_accounts": [] if settings.is_production else DEMO_ACCOUNTS,
+        },
     )
 
 
@@ -70,6 +104,7 @@ def login_submit(
                 "username": username,
                 "next": next,
                 "user": None,
+                "demo_accounts": [] if settings.is_production else DEMO_ACCOUNTS,
             },
             status_code=status.HTTP_401_UNAUTHORIZED,
         )

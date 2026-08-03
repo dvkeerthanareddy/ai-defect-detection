@@ -491,12 +491,76 @@ table.data tbody tr:last-child td { border-bottom: none; }
   box-shadow: var(--shadow-md);
 }
 .auth-card h1 { font-size: 1.4rem; }
-.demo-creds { margin-top: 1.25rem; padding-top: 1rem;
-              border-top: 1px dashed var(--border); font-size: .82rem; }
-.demo-creds table { width: 100%; border-collapse: collapse; margin-top: .4rem; }
-.demo-creds td { padding: .2rem .35rem; }
-.demo-creds code { background: var(--steel-100); padding: .05rem .3rem;
-                   border-radius: 4px; font-family: var(--mono); font-size: .95em; }
+.demo-signin { margin-top: 1.5rem; padding-top: 1.25rem;
+               border-top: 1px dashed var(--border); }
+.demo-signin__head {
+  display: flex; align-items: baseline; gap: .5rem;
+  flex-wrap: wrap; margin-bottom: .7rem;
+}
+.demo-signin__head span { font-size: .85rem; font-weight: 700; }
+.demo-signin__head small { font-size: .76rem; }
+.demo-signin__form { margin: 0 0 .5rem; }
+
+.demo-btn {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "role go" "desc go";
+  align-items: center;
+  width: 100%;
+  gap: 0 .6rem;
+  padding: .6rem .8rem;
+  text-align: left;
+  font-family: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, transform .12s ease;
+}
+.demo-btn:hover { background: var(--steel-50); transform: translateX(2px); }
+.demo-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Left edge carries the role colour, so the three options are distinguishable
+   at a glance without three competing coloured backgrounds. */
+.demo-btn--operator   { border-left-color: var(--steel-400); }
+.demo-btn--qa_manager { border-left-color: var(--accent); }
+.demo-btn--admin      { border-left-color: var(--info); }
+.demo-btn--operator:hover   { border-color: var(--steel-400); }
+.demo-btn--qa_manager:hover { border-color: var(--accent); }
+.demo-btn--admin:hover      { border-color: var(--info); }
+
+.demo-btn__role {
+  grid-area: role;
+  font-size: .88rem; font-weight: 650; color: var(--text);
+}
+.demo-btn__desc {
+  grid-area: desc;
+  font-size: .76rem; color: var(--text-muted);
+}
+.demo-btn__go {
+  grid-area: go;
+  font-size: 1.1rem; color: var(--text-muted);
+  transition: transform .15s ease, color .15s ease;
+}
+.demo-btn:hover .demo-btn__go { transform: translateX(3px); color: var(--accent); }
+
+.demo-signin__creds { margin-top: .75rem; font-size: .78rem; }
+.demo-signin__creds summary {
+  cursor: pointer; color: var(--text-muted); font-size: .78rem;
+}
+.demo-signin__creds table { width: 100%; border-collapse: collapse; margin-top: .4rem; }
+.demo-signin__creds td { padding: .15rem .3rem; }
+.demo-signin__creds code {
+  background: var(--steel-100); padding: .05rem .3rem;
+  border-radius: 4px; font-family: var(--mono); font-size: .95em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-btn, .demo-btn__go { transition: none; }
+  .demo-btn:hover { transform: none; }
+  .demo-btn:hover .demo-btn__go { transform: none; }
+}
 
 /* ---------- footer ----------------------------------------------------- */
 
