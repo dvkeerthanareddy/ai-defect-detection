@@ -49,10 +49,14 @@ PROTECTED_AREAS = {
     "/dashboard": {Role.OPERATOR, Role.QA_MANAGER, Role.ADMIN},
     "/inspection": {Role.OPERATOR, Role.QA_MANAGER, Role.ADMIN},
     "/inspection/new": {Role.OPERATOR, Role.QA_MANAGER, Role.ADMIN},
+    "/review": {Role.QA_MANAGER, Role.ADMIN},
     "/reports": {Role.QA_MANAGER, Role.ADMIN},
+    "/reports/print": {Role.QA_MANAGER, Role.ADMIN},
     "/reports/export.csv": {Role.QA_MANAGER, Role.ADMIN},
+    "/reports/export.json": {Role.QA_MANAGER, Role.ADMIN},
     "/admin/users": {Role.ADMIN},
     "/admin/audit": {Role.ADMIN},
+    "/admin/system": {Role.ADMIN},
 }
 
 
@@ -115,8 +119,14 @@ def _make_inspection(owner_username: str, verdict: Verdict = Verdict.REVIEW) -> 
 
 def test_public_pages_are_open():
     client = TestClient(app, follow_redirects=False)
-    for path in ("/", "/about", "/technology", "/login", "/healthz"):
+    for path in ("/", "/technology", "/login", "/healthz"):
         assert client.get(path).status_code == 200, path
+
+
+def test_retired_pages_are_gone():
+    """The About page was merged away; its URL must not linger as a half-page."""
+    client = TestClient(app, follow_redirects=False)
+    assert client.get("/about").status_code == 404
 
 
 def test_anonymous_is_redirected_to_login():

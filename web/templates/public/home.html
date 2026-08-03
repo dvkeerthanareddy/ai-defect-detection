@@ -46,7 +46,7 @@
             live model output · {{ lead.defect }} · {{ lead.confidence | percent(0) }}
           </span>
         </div>
-        <p class="small" style="margin:.7rem 0 0; color:#a9bccf">
+        <p class="small" style="margin:.7rem 0 0; color:var(--on-dark-dim)">
           Real output from the trained detector on a held-out test image — not a
           mock-up.
         </p>
@@ -59,13 +59,13 @@
         </div>
       {% endif %}
       <div class="divider" style="background: rgba(255,255,255,.14)"></div>
-      <p class="small" style="margin:0; color:#b9cbdc">
+      <p class="small" style="margin:0; color:var(--on-dark-muted)">
         <strong>Model status</strong><br>
         {{ '🟢' if models.classifier else '🔴' }} Classification model
         {{ 'online' if models.classifier else 'not installed' }}<br>
         {{ '🟢' if models.detector else '🔴' }} Localisation model
         {{ 'online' if models.detector else 'not installed' }}<br>
-        <span style="color:#8fa6bb">Inference device: {{ models.device }}</span>
+        <span style="color:var(--on-dark-dim)">Inference device: {{ models.device }}</span>
       </p>
     </div>
   </div>
@@ -313,7 +313,7 @@
         <a href="/inspection/new" class="btn btn--ghost">New inspection</a>
       {% else %}
         <a href="/login" class="btn btn--primary">Sign in</a>
-        <a href="/about" class="btn btn--ghost">About the project</a>
+        <a href="/technology" class="btn btn--ghost">How it works</a>
       {% endif %}
     </div>
   </div>

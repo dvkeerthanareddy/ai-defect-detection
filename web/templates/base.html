@@ -63,8 +63,7 @@
       {% endif %}
     {% else %}
       <a href="/" class="{% if request.url.path == '/' %}is-active{% endif %}">Home</a>
-      <a href="/about" class="{% if request.url.path == '/about' %}is-active{% endif %}">About</a>
-      <a href="/technology" class="{% if request.url.path == '/technology' %}is-active{% endif %}">Technology</a>
+      <a href="/technology" class="{% if request.url.path == '/technology' %}is-active{% endif %}">How it works</a>
     {% endif %}
   </nav>
 
@@ -95,7 +94,7 @@
     <div class="muted small">
       <p>&copy; {{ current_year }} {{ settings.company_name }}</p>
       {% if not user %}
-        <p><a href="/about">About</a> · <a href="/technology">Technology</a></p>
+        <p><a href="/technology">How it works</a></p>
       {% endif %}
     </div>
   </div>

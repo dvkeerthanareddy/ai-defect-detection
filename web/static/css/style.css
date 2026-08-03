@@ -5,42 +5,52 @@
    ========================================================================== */
 
 :root {
-  /* Neutrals: cool graphite, warmer and lower-contrast than pure grey so large
-     surfaces do not glare under plant lighting. */
-  --steel-900: #0c1116;
-  --steel-800: #131a22;
-  --steel-700: #1c2530;
-  --steel-600: #2e3b49;
-  --steel-400: #7a8b9c;
-  --steel-200: #d2dae2;
-  --steel-100: #e8edf2;
-  --steel-50:  #f4f7fa;
+  /* Neutrals: warm graphite rather than blue-grey, so the amber primary sits on
+     a related hue instead of fighting a cool background. */
+  --steel-900: #0d0f13;
+  --steel-800: #16181d;
+  --steel-700: #212429;
+  --steel-600: #363a42;
+  --steel-400: #8b8f99;
+  --steel-200: #d7d8dc;
+  --steel-100: #eceded;
+  --steel-50:  #f7f7f8;
 
-  /* Teal primary rather than a default framework blue: it reads as industrial
-     instrumentation, and leaves blue free to mean "information" only. */
-  --accent:      #0f766e;
-  --accent-dark: #0b5d56;
-  --accent-soft: #dcf3f0;
+  /* Molten amber: the colour of hot steel, and the colour plants already use for
+     caution signage — so it reads as "this is an inspection system" immediately.
+     The darker shade is used for text and fills on light surfaces, because #f59e0b
+     on white fails contrast for anything smaller than a heading. */
+  --accent:      #d97706;
+  --accent-dark: #b45309;
+  --accent-soft: #fdf0dc;
 
   --pass:   #15803d;
   --pass-soft: #dcfce7;
-  --fail:   #b91c1c;
+  --fail:   #dc2626;
   --fail-soft: #fee2e2;
-  --review: #b45309;
-  --review-soft: #fef3c7;
+  /* REVIEW moved off amber to violet: with amber as the brand primary, an amber
+     status badge would read as branding rather than as a state needing action. */
+  --review: #7c3aed;
+  --review-soft: #f0e9ff;
   --info:   #1d4ed8;
   --info-soft: #dbeafe;
 
-  --text:        #111a22;
-  --text-muted:  #55677a;
+  --text:        #14161a;
+  --text-muted:  #5f636d;
   --surface:     #ffffff;
-  --page:        #f4f7fa;
-  --border:      #dde4ec;
+  --page:        #f7f7f8;
+  --border:      #e2e3e6;
 
   --radius: 8px;
   --radius-lg: 12px;
-  --shadow-sm: 0 1px 2px rgba(12, 17, 22, .06);
-  --shadow-md: 0 4px 16px rgba(12, 17, 22, .10);
+  --shadow-sm: 0 1px 2px rgba(13, 15, 19, .06);
+  --shadow-md: 0 4px 16px rgba(13, 15, 19, .12);
+
+  /* Text on the always-dark chrome (topbar, hero, footer), independent of the
+     light/dark scheme because those surfaces are dark in both. */
+  --on-dark:       #eceef1;
+  --on-dark-muted: #a8acb5;
+  --on-dark-dim:   #7e828b;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
           Arial, sans-serif;
@@ -49,28 +59,29 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text:       #e6edf3;
-    --text-muted: #92a4b6;
-    --surface:    #131a22;
-    --page:       #0c1116;
-    --border:     #253140;
-    --steel-50:   #171f28;
-    --steel-100:  #1c2530;
-    --steel-200:  #2b3947;
-    /* Lift the accent in dark mode: #0f766e is too dark to read on a dark page. */
-    --accent:      #2dd4bf;
-    --accent-dark: #14b8a6;
-    --accent-soft: #10312f;
-    --pass:   #4ade80;
-    --pass-soft:  #0d2818;
-    --fail:   #f87171;
-    --fail-soft:  #2c1315;
-    --review: #fbbf24;
-    --review-soft: #2c2008;
+    --text:       #ecedef;
+    --text-muted: #989ca6;
+    --surface:    #16181d;
+    --page:       #0d0f13;
+    --border:     #2a2d34;
+    --steel-50:   #1a1d22;
+    --steel-100:  #212429;
+    --steel-200:  #33373f;
+    /* Full-strength amber on a near-black page: the light-mode #d97706 would be
+       too dim to carry the brand here. */
+    --accent:      #f59e0b;
+    --accent-dark: #d97706;
+    --accent-soft: #2b1f0a;
+    --pass:   #22c55e;
+    --pass-soft:  #0f2a1a;
+    --fail:   #ef4444;
+    --fail-soft:  #2e1416;
+    --review: #a78bfa;
+    --review-soft: #201a33;
     --info:   #60a5fa;
-    --info-soft:  #11243d;
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .5);
-    --shadow-md: 0 4px 16px rgba(0, 0, 0, .55);
+    --info-soft:  #12233c;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .55);
+    --shadow-md: 0 4px 16px rgba(0, 0, 0, .6);
   }
 }
 
@@ -108,7 +119,7 @@ a:hover { text-decoration: underline; }
   gap: 1.5rem;
   padding: .6rem 1.5rem;
   background: var(--steel-900);
-  color: #e8eef4;
+  color: var(--on-dark);
   position: sticky;
   top: 0;
   z-index: 50;
@@ -121,7 +132,7 @@ a:hover { text-decoration: underline; }
   width: 34px; height: 34px;
   display: grid; place-items: center;
   border-radius: 7px;
-  background: linear-gradient(135deg, #0f766e, #2dd4bf);
+  background: linear-gradient(135deg, #d97706, #fbbf24);
   font-weight: 750; font-size: .85rem; letter-spacing: .02em;
   color: #fff;
 }
@@ -132,7 +143,7 @@ a:hover { text-decoration: underline; }
 .topnav a {
   padding: .4rem .7rem;
   border-radius: 6px;
-  color: #c4d1de;
+  color: var(--on-dark-muted);
   font-size: .9rem;
   font-weight: 500;
 }
@@ -227,7 +238,7 @@ a:hover { text-decoration: underline; }
   font-size: .72rem; font-weight: 650; text-transform: uppercase;
   letter-spacing: .04em;
 }
-.role-pill--admin      { background: #f3e4fb; color: #7226a8; }
+.role-pill--admin      { background: var(--info-soft); color: var(--info); }
 .role-pill--qa_manager { background: var(--accent-soft); color: var(--accent-dark); }
 .role-pill--operator   { background: var(--steel-100); color: var(--text-muted); }
 
@@ -250,7 +261,7 @@ a:hover { text-decoration: underline; }
 }
 .btn--secondary:hover { background: var(--steel-50); }
 .btn--ghost {
-  background: transparent; color: #c4d1de; border-color: var(--steel-600);
+  background: transparent; color: var(--on-dark-muted); border-color: var(--steel-600);
 }
 .btn--ghost:hover { background: var(--steel-700); color: #fff; }
 .btn--danger { background: var(--fail); color: #fff; }
@@ -382,7 +393,7 @@ table.data tbody tr:last-child td { border-bottom: none; }
 /* ---------- inspection detail ------------------------------------------ */
 
 .image-panel {
-  background: var(--steel-900); border-radius: var(--radius-lg);
+  background: #0a0b0e; border-radius: var(--radius-lg);
   padding: .75rem; display: grid; place-items: center;
 }
 .image-panel img { max-width: 100%; border-radius: 6px; display: block; }
@@ -409,9 +420,9 @@ table.data tbody tr:last-child td { border-bottom: none; }
 
 .hero {
   background:
-    radial-gradient(1100px 380px at 15% -20%, rgba(74,163,240,.28), transparent),
+    radial-gradient(1100px 380px at 15% -20%, rgba(245,158,11,.20), transparent),
     linear-gradient(160deg, var(--steel-900), var(--steel-700));
-  color: #eaf1f8;
+  color: var(--on-dark);
   padding: 4rem 1.5rem 3.5rem;
 }
 .hero__inner { max-width: 1180px; margin: 0 auto;
@@ -420,10 +431,10 @@ table.data tbody tr:last-child td { border-bottom: none; }
 @media (max-width: 880px) { .hero__inner { grid-template-columns: 1fr; } }
 .hero h1 { font-size: 2.6rem; margin-bottom: .75rem; letter-spacing: -.02em; }
 @media (max-width: 600px) { .hero h1 { font-size: 1.9rem; } }
-.hero p.lead { font-size: 1.08rem; color: #c3d2e0; max-width: 54ch; }
+.hero p.lead { font-size: 1.08rem; color: var(--on-dark-muted); max-width: 54ch; }
 .hero__eyebrow {
   display: inline-block; font-size: .75rem; letter-spacing: .12em;
-  text-transform: uppercase; color: #7fbcf5; font-weight: 700;
+  text-transform: uppercase; color: #fbbf24; font-weight: 700;
   margin-bottom: .75rem;
 }
 .hero__actions { display: flex; gap: .75rem; margin-top: 1.5rem; flex-wrap: wrap; }
@@ -437,7 +448,7 @@ table.data tbody tr:last-child td { border-bottom: none; }
 .hero__stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem;
                text-align: center; }
 .hero__stats .stat__value { font-size: 1.6rem; color: #fff; }
-.hero__stats .stat__label { color: #8fa6bb; }
+.hero__stats .stat__label { color: var(--on-dark-dim); }
 
 .section { padding: 3rem 1.5rem; }
 .section--alt { background: var(--surface); border-top: 1px solid var(--border);
@@ -489,13 +500,13 @@ table.data tbody tr:last-child td { border-bottom: none; }
 
 /* ---------- footer ----------------------------------------------------- */
 
-.footer { background: var(--steel-900); color: #b9c8d6; margin-top: 3rem;
+.footer { background: var(--steel-900); color: var(--on-dark-muted); margin-top: 3rem;
           padding: 2rem 1.5rem; }
 .footer__inner { max-width: 1180px; margin: 0 auto;
                  display: grid; grid-template-columns: 1.4fr 1fr; gap: 2rem; }
 @media (max-width: 700px) { .footer__inner { grid-template-columns: 1fr; } }
 .footer p { margin: .2rem 0; font-size: .85rem; }
-.footer .muted { color: #8397a9; }
+.footer .muted { color: var(--on-dark-dim); }
 
 /* ---------- misc ------------------------------------------------------- */
 
@@ -529,8 +540,8 @@ table.data tbody tr:last-child td { border-bottom: none; }
   animation: live-pulse 2.4s ease-in-out infinite;
 }
 @keyframes live-pulse {
-  0%, 100% { opacity: 1;  box-shadow: 0 0 0 0 rgba(21, 128, 61, .45); }
-  50%      { opacity: .55; box-shadow: 0 0 0 5px rgba(21, 128, 61, 0); }
+  0%, 100% { opacity: 1;  box-shadow: 0 0 0 0 rgba(34, 197, 94, .45); }
+  50%      { opacity: .55; box-shadow: 0 0 0 5px rgba(34, 197, 94, 0); }
 }
 
 /* Brief highlight on a metric whose value just changed. */

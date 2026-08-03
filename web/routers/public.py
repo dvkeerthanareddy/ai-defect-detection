@@ -180,17 +180,6 @@ def home(
     )
 
 
-@router.get("/about", response_class=HTMLResponse)
-def about(
-    request: Request, user: Optional[User] = Depends(get_current_user)
-) -> HTMLResponse:
-    return templates.TemplateResponse(
-        request,
-        "public/about.html",
-        {"user": user, "defects": DEFECT_CATALOGUE},
-    )
-
-
 @router.get("/technology", response_class=HTMLResponse)
 def technology(
     request: Request, user: Optional[User] = Depends(get_current_user)
