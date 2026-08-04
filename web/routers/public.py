@@ -190,9 +190,30 @@ CAPABILITIES = [
 ]
 
 
+METRICS_DIR = Path(__file__).resolve().parent.parent.parent / "reports" / "metrics"
+
+
+def _read_metrics(filename: str) -> Optional[dict]:
+    path = METRICS_DIR / filename
+    if not path.exists():
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (json.JSONDecodeError, OSError):
+        return None
+
+
 SHOWCASE_MANIFEST = (
     Path(__file__).resolve().parent.parent / "static" / "img" / "showcase" / "manifest.json"
 )
+
+
+def cfg_datasets() -> List[dict]:
+    """How many source datasets the taxonomy is drawn from."""
+    from src.config import load_config
+
+    return load_config().datasets
 
 
 @lru_cache(maxsize=1)
@@ -271,22 +292,16 @@ def home(
                 "classes": len(DEFECT_CATALOGUE),
             },
             "models": models_available(),
+            # Headline figures come from the metrics the training scripts wrote,
+            # so the landing page cannot advertise a score the models no longer
+            # achieve. per_dataset is used to show that adding a second corpus did
+            # not cost the accuracy of the first.
+            "classifier_metrics": _read_metrics("classifier_test_metrics.json"),
+            "detector_metrics": _read_metrics("detector_metrics.json"),
+            "per_dataset": _read_metrics("per_dataset_test_metrics.json"),
+            "dataset_count": len(cfg_datasets()),
         },
     )
-
-
-METRICS_DIR = Path(__file__).resolve().parent.parent.parent / "reports" / "metrics"
-
-
-def _read_metrics(filename: str) -> Optional[dict]:
-    path = METRICS_DIR / filename
-    if not path.exists():
-        return None
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            return json.load(fh)
-    except (json.JSONDecodeError, OSError):
-        return None
 
 
 @router.get("/technology", response_class=HTMLResponse)

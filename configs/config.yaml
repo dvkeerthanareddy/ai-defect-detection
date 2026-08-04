@@ -120,8 +120,11 @@ detector:
   # result, which costs compute but does not lose information.
   image_size: 640
   batch_size: 8                 # halved: 640px activations are ~4x 320px
-  epochs: 60
-  patience: 15
+  # 25, not 60: at 640px over 4,112 images each epoch costs roughly 9-11 minutes
+  # on Apple MPS, so 60 epochs would be a ~10 hour run. 25 with patience 8 reaches
+  # a usable model in a few hours; raise both if training on a CUDA GPU.
+  epochs: 25
+  patience: 8
   # Randomly varies image size +/-50% per batch during training, so one model
   # copes with both a 200px crop and a defect a few pixels across on a full plate.
   multi_scale: true

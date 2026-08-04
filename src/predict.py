@@ -204,6 +204,9 @@ class DefectInspector:
         self._transform = None
         self._detector = None
         self._detector_names: Dict[int, str] = {}
+        # Populated by load_detector when the detector's classes are a subset of
+        # the configured taxonomy; surfaced on the admin System page.
+        self.detector_taxonomy_gap: List[str] = []
 
     # ---- model loading ----------------------------------------------------
 
@@ -243,6 +246,20 @@ class DefectInspector:
 
         self._detector = YOLO(str(self.detector_path))
         self._detector_names = dict(self._detector.names)
+
+        # A detector trained on an older, smaller taxonomy loads and runs
+        # perfectly happily — it simply cannot localise the classes it never saw.
+        # That is a capability gap, not an error, so it must be visible rather
+        # than silently narrowing what the system detects.
+        missing = [c for c in self.cfg.classes if c not in self._detector_names.values()]
+        if missing:
+            self.detector_taxonomy_gap = missing
+            print(
+                f"Warning: the detector was trained on "
+                f"{len(self._detector_names)} class(es) but the taxonomy has "
+                f"{len(self.cfg.classes)}. It cannot localise: "
+                f"{', '.join(missing)}. Retrain with `python -m src.train_detector`."
+            )
 
     # ---- individual models ------------------------------------------------
 

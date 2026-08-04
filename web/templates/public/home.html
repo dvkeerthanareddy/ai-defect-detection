@@ -94,34 +94,59 @@
 <!-- ================= METRIC BAND ================= -->
 <section class="metric-band">
   <div class="metric-band__inner reveal">
+    {% if classifier_metrics %}
     <div class="metric">
       <span class="metric__value"
-            data-count-to="98.5" data-count-decimals="1" data-count-suffix="%">98.5%</span>
+            data-count-to="{{ (classifier_metrics.accuracy * 100) | round(1) }}"
+            data-count-decimals="1" data-count-suffix="%">
+        {{ classifier_metrics.accuracy | percent }}
+      </span>
       <span class="metric__label">Classification accuracy</span>
-      <span class="metric__note">held-out, leak-free split</span>
+      <span class="metric__note">
+        {{ classifier_metrics.num_images }} held-out images, leak-free split
+      </span>
     </div>
+    {% endif %}
+
+    {% if detector_metrics %}
     <div class="metric">
       <span class="metric__value"
-            data-count-to="0.756" data-count-decimals="3">0.756</span>
+            data-count-to="{{ detector_metrics.mAP50 }}" data-count-decimals="3">
+        {{ '%.3f' | format(detector_metrics.mAP50) }}
+      </span>
       <span class="metric__label">Detection mAP@50</span>
-      <span class="metric__note">YOLOv8n, 6 classes</span>
+      <span class="metric__note">
+        YOLOv8n at {{ detector_metrics.image_size }}px
+      </span>
     </div>
+    {% endif %}
+
     <div class="metric">
-      <span class="metric__value" data-count-to="15">15</span>
+      <span class="metric__value"
+            data-count-to="{{ defects | length }}">{{ defects | length }}</span>
       <span class="metric__label">Defect categories</span>
-      <span class="metric__note">two industrial datasets</span>
+      <span class="metric__note">
+        {{ dataset_count }} industrial datasets, 3 process stages
+      </span>
     </div>
+
     <div class="metric">
       <span class="metric__value" data-count-to="4112">4112</span>
       <span class="metric__label">Training images</span>
-      <span class="metric__note">deduplicated, audited</span>
+      <span class="metric__note">deduplicated and audited</span>
     </div>
+
+    {% if per_dataset and per_dataset['NEU-DET'] %}
     <div class="metric">
       <span class="metric__value"
-            data-count-to="58" data-count-suffix=" ms">58 ms</span>
-      <span class="metric__label">Inference per surface</span>
-      <span class="metric__note">warm, on {{ models.device }}</span>
+            data-count-to="{{ (per_dataset['NEU-DET'].accuracy * 100) | round(1) }}"
+            data-count-decimals="1" data-count-suffix="%">
+        {{ per_dataset['NEU-DET'].accuracy | percent }}
+      </span>
+      <span class="metric__label">Original 6 classes</span>
+      <span class="metric__note">held after adding 9 more</span>
     </div>
+    {% endif %}
   </div>
 </section>
 
