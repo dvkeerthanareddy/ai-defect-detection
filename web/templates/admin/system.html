@@ -1,13 +1,17 @@
 {% extends "base.html" %}
-{% block title %}System{% endblock %}
+{% block title %}System analytics{% endblock %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="/static/css/roles.css?v={{ asset_version() }}">
+{% endblock %}
 
 {% block content %}
-<div class="page">
-  <div class="page__head">
-    <div>
-      <h1>System</h1>
-      <p class="muted">Analysis models, storage and the settings in force.</p>
-    </div>
+<div class="console">
+  <div class="console__head">
+    <h1>System analytics</h1>
+    <span class="console__stamp">{{ environment }}</span>
+    <div class="spacer"></div>
+    <a href="/dashboard" class="btn btn--secondary btn--sm">Control panel</a>
   </div>
 
   {% if not is_production %}
@@ -16,6 +20,68 @@
       platform outside the plant network, set a random <code>SECRET_KEY</code> and
       run with <code>APP_ENV=production</code>.
     </div>
+  {% endif %}
+
+  {% if activity_days %}
+  {% set peak = activity_days | map(attribute='inspections') | max %}
+  {% set peak_auth = activity_days | map(attribute='logins') | max %}
+  <div class="console__body" style="margin-bottom:1.25rem">
+    <div class="panel">
+      <div class="panel__head"><h2>Platform usage — 14 days</h2></div>
+      <div class="panel__body">
+        <p class="muted small" style="margin:0 0 .6rem">Inspections created per day</p>
+        <div class="spark">
+          {% for day in activity_days %}
+            <span class="spark__bar"
+                  title="{{ day.day }}: {{ day.inspections }} inspection(s)"
+                  style="height: {{ (day.inspections / peak * 100) | round(1) if peak else 2 }}%;
+                         min-height: 2px"></span>
+          {% endfor %}
+        </div>
+
+        <p class="muted small" style="margin:1rem 0 .6rem">
+          Sign-ins per day — failed attempts in red
+        </p>
+        <div class="spark">
+          {% for day in activity_days %}
+            {% set scale = peak_auth if peak_auth else 1 %}
+            <span class="spark__bar {% if day.failures %}spark__bar--hot{% endif %}"
+                  title="{{ day.day }}: {{ day.logins }} sign-in(s), {{ day.failures }} failed"
+                  style="height: {{ ((day.logins + day.failures) / scale * 100) | round(1) }}%;
+                         min-height: 2px"></span>
+          {% endfor %}
+        </div>
+        <p class="muted small" style="margin:.6rem 0 0">
+          {{ activity_days[0].day }} → {{ activity_days[-1].day }}. These are the
+          platform's own vital signs; defect and quality trends live under
+          <a href="/reports">Analytics</a>.
+        </p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel__head"><h3>Audit profile</h3></div>
+      <div class="panel__body">
+        {% if action_counts %}
+        {% set top = action_counts | map(attribute='count') | max %}
+        <div class="health">
+          {% for row in action_counts %}
+          <div class="health__row" style="grid-template-columns: 130px 1fr auto">
+            <span class="health__label mono" style="font-size:.72rem">{{ row.action }}</span>
+            <span class="health__track">
+              <span class="health__fill"
+                    style="width: {{ (row.count / top * 100) | round(1) }}%"></span>
+            </span>
+            <span class="health__value">{{ row.count }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+          <p class="muted small" style="margin:0">No audit entries yet.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
   {% endif %}
 
   <div class="grid grid--2">

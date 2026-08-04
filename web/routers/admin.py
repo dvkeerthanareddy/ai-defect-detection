@@ -333,6 +333,61 @@ def system_overview(
             return 0, 0.0
         return len(files), sum(p.stat().st_size for p in files) / 1e6
 
+    from datetime import timedelta
+
+    from web.models import utcnow
+
+    now = utcnow()
+
+    # Daily activity for the last 14 days: inspections created, sign-ins, and
+    # failed sign-ins. This is the system's own vital signs — deliberately not the
+    # quality metrics a QA manager reads, which live under /reports.
+    activity_days = []
+    for offset in range(13, -1, -1):
+        day_start = (now - timedelta(days=offset)).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        day_end = day_start + timedelta(days=1)
+        activity_days.append(
+            {
+                "day": day_start.strftime("%d %b"),
+                "inspections": session.scalar(
+                    select(func.count(Inspection.id)).where(
+                        Inspection.created_at >= day_start,
+                        Inspection.created_at < day_end,
+                    )
+                )
+                or 0,
+                "logins": session.scalar(
+                    select(func.count(AuditLog.id)).where(
+                        AuditLog.action == "login",
+                        AuditLog.timestamp >= day_start,
+                        AuditLog.timestamp < day_end,
+                    )
+                )
+                or 0,
+                "failures": session.scalar(
+                    select(func.count(AuditLog.id)).where(
+                        AuditLog.action == "login_failed",
+                        AuditLog.timestamp >= day_start,
+                        AuditLog.timestamp < day_end,
+                    )
+                )
+                or 0,
+            }
+        )
+
+    # Which actions dominate the audit log — a usage profile of the platform.
+    action_counts = [
+        {"action": action, "count": count}
+        for action, count in session.execute(
+            select(AuditLog.action, func.count(AuditLog.id))
+            .group_by(AuditLog.action)
+            .order_by(func.count(AuditLog.id).desc())
+            .limit(10)
+        ).all()
+    ]
+
     upload_count, upload_mb = _directory_size(settings.upload_dir)
     annotated_count, annotated_mb = _directory_size(settings.annotated_dir)
 
@@ -368,5 +423,7 @@ def system_overview(
             },
             "environment": settings.environment,
             "is_production": settings.is_production,
+            "activity_days": activity_days,
+            "action_counts": action_counts,
         },
     )

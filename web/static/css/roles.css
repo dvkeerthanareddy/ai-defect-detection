@@ -1,0 +1,306 @@
+/* ==========================================================================
+   Per-role dashboard layouts.
+
+   The three roles do genuinely different jobs, so they get different page
+   structures rather than one skeleton with different numbers in it:
+
+     Operator   — a shift terminal. One dominant action, a glanceable strip of
+                  counters, and a vertical feed of what they just did. Large
+                  targets, few elements, generous spacing: this is someone
+                  standing at a machine, not sitting at a desk.
+     QA Manager — a review workbench. A narrow scannable worklist rail beside a
+                  wider analysis column. Dense rows, because triage is about
+                  comparing many items quickly.
+     Admin      — a control panel. A tight grid of small status tiles and an
+                  activity log. No surface imagery at all; this role never looks
+                  at steel.
+   ========================================================================== */
+
+/* ============================ OPERATOR ================================== */
+
+.terminal { max-width: 1080px; margin: 0 auto; padding: 1.75rem 1.5rem 3rem; }
+
+/* Greeting sits above everything, larger than a normal page title: the operator
+   should be able to read their own screen from a step back. */
+.terminal__greeting { margin-bottom: 1.5rem; }
+.terminal__greeting h1 { font-size: 2rem; margin-bottom: .2rem; }
+
+/* The one thing this role is here to do. Deliberately the largest element on the
+   page, and a link rather than a card so the whole block is the target. */
+.action-block {
+  display: flex; align-items: center; gap: 1.5rem;
+  padding: 1.75rem 2rem;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(120deg, var(--steel-900), var(--steel-700));
+  color: var(--on-dark);
+  text-decoration: none;
+  border: 1px solid var(--steel-600);
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.action-block:hover {
+  text-decoration: none;
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+.action-block__icon {
+  flex: 0 0 auto;
+  width: 62px; height: 62px; border-radius: 14px;
+  display: grid; place-items: center;
+  font-size: 1.9rem;
+  background: rgba(245, 158, 11, .16);
+  border: 1px solid rgba(245, 158, 11, .35);
+}
+.action-block__text { flex: 1 1 auto; }
+.action-block__text strong { display: block; font-size: 1.3rem; margin-bottom: .15rem; }
+.action-block__text span { color: var(--on-dark-muted); font-size: .92rem; }
+.action-block__go {
+  flex: 0 0 auto; font-size: 1.5rem; color: var(--accent);
+  transition: transform .18s ease;
+}
+.action-block:hover .action-block__go { transform: translateX(5px); }
+
+/* Counters as one horizontal rule-separated strip, not four boxes — they are
+   reference values, not the point of the page. */
+.tally {
+  display: flex; flex-wrap: wrap;
+  margin: 1.5rem 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+.tally__cell {
+  flex: 1 1 150px;
+  padding: 1rem 1.25rem;
+  border-right: 1px solid var(--border);
+}
+.tally__cell:last-child { border-right: none; }
+.tally__value {
+  display: block;
+  font-size: 1.7rem; font-weight: 700; letter-spacing: -.02em;
+  line-height: 1.1;
+}
+.tally__label {
+  display: block; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em;
+  font-weight: 650; color: var(--text-muted);
+}
+
+/* Vertical feed with a connector rail: a shift log reads as a sequence, which a
+   table does not convey. */
+.feed { position: relative; padding-left: 1.9rem; }
+.feed::before {
+  content: ""; position: absolute; left: 7px; top: .4rem; bottom: .4rem;
+  width: 2px; background: var(--border);
+}
+.feed__item { position: relative; padding: 0 0 1.1rem; }
+.feed__dot {
+  position: absolute; left: -1.9rem; top: .55rem;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--surface);
+  border: 3px solid var(--steel-200);
+}
+.feed__dot--fail   { border-color: var(--fail); }
+.feed__dot--pass   { border-color: var(--pass); }
+.feed__dot--review { border-color: var(--review); }
+
+.feed__card {
+  display: flex; align-items: center; gap: .9rem;
+  padding: .7rem .9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color .15s ease;
+}
+.feed__card:hover { border-color: var(--accent); }
+.feed__thumb {
+  width: 54px; height: 54px; flex: 0 0 auto;
+  border-radius: 6px; object-fit: cover; border: 1px solid var(--border);
+}
+.feed__body { flex: 1 1 auto; min-width: 0; }
+.feed__body strong { display: block; font-size: .92rem; }
+.feed__body .muted { font-size: .8rem; }
+.feed__side { flex: 0 0 auto; text-align: right; }
+
+/* ============================ QA MANAGER ================================ */
+
+/* Rail on the left, analysis on the right — the mirror of the operator layout,
+   so the two roles do not feel like the same screen. */
+.workbench {
+  max-width: 1320px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem;
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+@media (max-width: 980px) { .workbench { grid-template-columns: 1fr; } }
+
+.rail {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  position: sticky; top: 4.5rem;   /* stays put while the right column scrolls */
+}
+@media (max-width: 980px) { .rail { position: static; } }
+.rail__head {
+  display: flex; align-items: center; gap: .5rem;
+  padding: .8rem 1rem;
+  background: var(--steel-900); color: var(--on-dark);
+}
+.rail__head strong { font-size: .92rem; }
+.rail__count {
+  margin-left: auto;
+  display: inline-grid; place-items: center;
+  min-width: 22px; height: 22px; padding: 0 6px;
+  border-radius: 999px; background: var(--review); color: #fff;
+  font-size: .74rem; font-weight: 750;
+}
+.rail__list { max-height: 62vh; overflow-y: auto; }
+
+/* Compact rows: triage means comparing many items, so density beats comfort. */
+.qrow {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: .6rem; align-items: center;
+  padding: .55rem .8rem;
+  border-bottom: 1px solid var(--border);
+  text-decoration: none; color: inherit;
+}
+.qrow:last-child { border-bottom: none; }
+.qrow:hover { background: var(--steel-50); text-decoration: none; }
+.qrow img { width: 44px; height: 44px; border-radius: 5px; object-fit: cover; }
+.qrow__name { font-size: .84rem; font-weight: 600; overflow: hidden;
+              text-overflow: ellipsis; white-space: nowrap; }
+.qrow__meta { font-size: .74rem; color: var(--text-muted); }
+.qrow__conf { font-size: .82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.rail__empty { padding: 2rem 1rem; text-align: center; color: var(--text-muted); }
+.rail__foot { padding: .7rem 1rem; border-top: 1px solid var(--border); }
+
+/* Right column: a compact KPI strip then analysis panels. */
+.wb-kpis {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: .75rem; margin-bottom: 1rem;
+}
+.wb-kpi {
+  /* Explicit column flow: the children are spans, so without this the label and
+     value run together on one line. */
+  display: flex; flex-direction: column; gap: .1rem;
+  padding: .8rem 1rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius);
+  border-top: 3px solid var(--border);
+}
+.wb-kpi--alert { border-top-color: var(--review); }
+.wb-kpi--bad   { border-top-color: var(--fail); }
+.wb-kpi--good  { border-top-color: var(--pass); }
+.wb-kpi__value { display: block; font-size: 1.5rem; font-weight: 700; line-height: 1.15;
+                 font-variant-numeric: tabular-nums; }
+.wb-kpi__label { display: block; font-size: .72rem; text-transform: uppercase;
+                 letter-spacing: .05em; font-weight: 650; color: var(--text-muted); }
+.wb-kpi__note  { display: block; font-size: .74rem; color: var(--text-muted); }
+
+/* ============================== ADMIN =================================== */
+
+/* A control panel: many small tiles, tight grid, technical tone. */
+.console { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem; }
+
+.console__head {
+  display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
+  padding-bottom: .9rem; margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.console__head h1 { font-size: 1.35rem; margin: 0; }
+.console__head .spacer { margin-left: auto; }
+.console__stamp { font-family: var(--mono); font-size: .78rem; color: var(--text-muted); }
+
+.tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+  gap: .75rem; margin-bottom: 1.25rem;
+}
+.tile-stat {
+  padding: .85rem 1rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex; flex-direction: column; gap: .1rem;
+}
+.tile-stat__label {
+  font-family: var(--mono); font-size: .7rem;
+  color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em;
+}
+.tile-stat__value {
+  font-size: 1.45rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.tile-stat__note { font-size: .74rem; color: var(--text-muted); }
+.tile-stat--warn  { border-left: 3px solid var(--review); }
+.tile-stat--bad   { border-left: 3px solid var(--fail); }
+.tile-stat--ok    { border-left: 3px solid var(--pass); }
+
+/* Two-thirds / one-third split for the log and the health panels. */
+.console__body {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  gap: 1rem; align-items: start;
+}
+@media (max-width: 940px) { .console__body { grid-template-columns: 1fr; } }
+
+.panel {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+}
+.panel__head {
+  display: flex; align-items: center; gap: .5rem;
+  padding: .6rem .9rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--steel-50);
+}
+.panel__head h2, .panel__head h3 {
+  margin: 0; font-size: .82rem; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--text-muted);
+}
+.panel__head .spacer { margin-left: auto; }
+.panel__body { padding: .9rem; }
+
+/* Log rows lean on the mono face — this reads as a system log, not a report. */
+.logline {
+  display: grid; grid-template-columns: 72px 96px 1fr;
+  gap: .6rem; align-items: baseline;
+  padding: .4rem .9rem;
+  border-bottom: 1px solid var(--border);
+  font-size: .8rem;
+}
+.logline:last-child { border-bottom: none; }
+.logline__when { font-family: var(--mono); font-size: .74rem; color: var(--text-muted); }
+.logline__who  { font-weight: 650; overflow: hidden; text-overflow: ellipsis;
+                 white-space: nowrap; }
+.logline__what { color: var(--text-muted); }
+.logline__what code {
+  font-family: var(--mono); font-size: .95em;
+  background: var(--steel-100); padding: .02rem .3rem; border-radius: 3px;
+}
+
+/* Health rows: label, bar, value. */
+.health { display: flex; flex-direction: column; gap: .6rem; }
+.health__row { display: grid; grid-template-columns: 92px 1fr auto; gap: .5rem;
+               align-items: center; font-size: .8rem; }
+.health__label { color: var(--text-muted); }
+.health__track { height: 6px; border-radius: 999px; background: var(--steel-100);
+                 overflow: hidden; }
+.health__fill  { display: block; height: 100%; border-radius: 999px;
+                 background: var(--accent); }
+.health__value { font-variant-numeric: tabular-nums; font-weight: 650; }
+
+/* ---------- shared: sparkline strip for analytics ----------------------- */
+
+.spark { display: flex; align-items: flex-end; gap: 2px; height: 46px; }
+.spark__bar {
+  flex: 1 1 0; min-width: 2px; max-width: 14px;
+  background: var(--steel-200); border-radius: 2px 2px 0 0;
+}
+.spark__bar--hot { background: var(--fail); }
+
+@media (prefers-reduced-motion: reduce) {
+  .action-block, .action-block__go, .feed__card { transition: none; }
+  .action-block:hover { transform: none; }
+  .action-block:hover .action-block__go { transform: none; }
+}

@@ -1,19 +1,20 @@
 {% extends "base.html" %}
-{% block title %}System overview{% endblock %}
+{% block title %}Control panel{% endblock %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="/static/css/roles.css?v={{ asset_version() }}">
+{% endblock %}
 
 {% block content %}
-<div class="page">
-  <div class="page__head">
-    <div>
-      <h1>System overview</h1>
-      <p class="muted">
-        Accounts, access and platform health.
-        <span class="live-dot" title="Updating automatically"></span>
-        <span class="muted small" id="live-time"></span>
-      </p>
-    </div>
+<div class="console">
+
+  <div class="console__head">
+    <h1>Control panel</h1>
+    <span class="live-dot" title="Updating automatically"></span>
+    <span class="console__stamp" id="live-time"></span>
     <div class="spacer"></div>
-    <a href="/admin/users" class="btn btn--primary">Manage users</a>
+    <a href="/admin/users" class="btn btn--primary btn--sm">Manage users</a>
+    <a href="/admin/system" class="btn btn--secondary btn--sm">System</a>
   </div>
 
   {% if metrics.locked %}
@@ -28,142 +29,156 @@
     </div>
   {% endif %}
 
-  <div class="grid grid--4" style="margin-bottom:1rem">
-    <div class="card stat">
-      <span class="stat__label">Active accounts</span>
-      <span class="stat__value" data-live="users_active">{{ metrics.users_active }}</span>
-      <span class="stat__hint">{{ metrics.users_total }} total</span>
+  <!-- Status tiles: many small readings, the way a control panel presents state. -->
+  <div class="tiles">
+    <div class="tile-stat tile-stat--ok">
+      <span class="tile-stat__label">accounts_active</span>
+      <span class="tile-stat__value" data-live="users_active">{{ metrics.users_active }}</span>
+      <span class="tile-stat__note">of {{ metrics.users_total }} total</span>
     </div>
-    <div class="card stat">
-      <span class="stat__label">Inspections stored</span>
-      <span class="stat__value" data-live="inspections_total">
+    <div class="tile-stat">
+      <span class="tile-stat__label">inspections_stored</span>
+      <span class="tile-stat__value" data-live="inspections_total">
         {{ metrics.inspections_total }}
       </span>
+      <span class="tile-stat__note">all operators</span>
     </div>
-    <div class="card stat">
-      <span class="stat__label">Failed sign-ins</span>
-      <span class="stat__value" data-live="failed_logins"
-            style="{% if metrics.failed_logins %}color:var(--review){% endif %}">
+    <div class="tile-stat {% if metrics.failed_logins %}tile-stat--warn{% endif %}">
+      <span class="tile-stat__label">failed_logins_24h</span>
+      <span class="tile-stat__value" data-live="failed_logins">
         {{ metrics.failed_logins }}
       </span>
-      <span class="stat__hint">last 24 hours</span>
+      <span class="tile-stat__note">audited</span>
     </div>
-    <div class="card stat">
-      <span class="stat__label">Audit entries</span>
-      <span class="stat__value" data-live="audit_total">{{ metrics.audit_total }}</span>
-      <span class="stat__hint">append-only</span>
+    <div class="tile-stat">
+      <span class="tile-stat__label">audit_entries</span>
+      <span class="tile-stat__value" data-live="audit_total">{{ metrics.audit_total }}</span>
+      <span class="tile-stat__note">append-only</span>
     </div>
+    <div class="tile-stat {% if models.classifier and models.detector %}tile-stat--ok{% else %}tile-stat--bad{% endif %}">
+      <span class="tile-stat__label">models_online</span>
+      <span class="tile-stat__value">
+        {{ (1 if models.classifier else 0) + (1 if models.detector else 0) }}/2
+      </span>
+      <span class="tile-stat__note">{{ models.device }}</span>
+    </div>
+    {% if metrics.locked %}
+    <div class="tile-stat tile-stat--bad">
+      <span class="tile-stat__label">accounts_locked</span>
+      <span class="tile-stat__value">{{ metrics.locked }}</span>
+      <span class="tile-stat__note">brute-force lockout</span>
+    </div>
+    {% endif %}
   </div>
 
-  <div class="grid grid--sidebar">
-    <div class="card card--flush">
-      <div class="card__head">
-        <h2>Recent activity</h2>
-        <div class="spacer"></div>
-        <a href="/admin/audit" class="btn btn--secondary btn--sm">Full audit log</a>
-      </div>
+  <div class="console__body">
 
-      {% if activity %}
-      <div class="table-wrap">
-        <table class="data">
-          <thead>
-            <tr><th>When</th><th>Actor</th><th>Action</th><th>Detail</th></tr>
-          </thead>
-          <tbody>
-            {% for entry in activity %}
-            <tr>
-              <td class="muted small nowrap">{{ entry.timestamp | time_ago }}</td>
-              <td class="small">
-                {{ entry.user.username if entry.user else (entry.username or 'anonymous') }}
-              </td>
-              <td>
-                {% if entry.action in ['login_failed', 'verdict_overturned', 'user_deactivated'] %}
-                  <span class="badge badge--warn">{{ entry.action }}</span>
-                {% elif entry.action in ['login', 'verdict_confirmed', 'user_activated'] %}
-                  <span class="badge badge--pass">{{ entry.action }}</span>
-                {% else %}
-                  <span class="badge badge--neutral">{{ entry.action }}</span>
-                {% endif %}
-              </td>
-              <td class="muted small">{{ entry.detail or '—' }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+    <!-- Activity log, styled as a log rather than a report table. -->
+    <div class="panel">
+      <div class="panel__head">
+        <h2>Activity log</h2>
+        <div class="spacer"></div>
+        <a href="/admin/audit" class="btn btn--secondary btn--sm">Full log</a>
       </div>
+      {% if activity %}
+        {% for entry in activity %}
+        <div class="logline">
+          <span class="logline__when">{{ entry.timestamp | datetime('%H:%M:%S') }}</span>
+          <span class="logline__who">
+            {{ entry.user.username if entry.user else (entry.username or 'anon') }}
+          </span>
+          <span class="logline__what">
+            <code>{{ entry.action }}</code>
+            {% if entry.detail %} {{ entry.detail }}{% endif %}
+            {% if entry.ip_address %}
+              <span class="muted"> · {{ entry.ip_address }}</span>
+            {% endif %}
+          </span>
+        </div>
+        {% endfor %}
       {% else %}
-        <div class="empty">
-          <span class="empty__icon">🧾</span>
-          <p>No activity recorded yet.</p>
+        <div class="panel__body">
+          <p class="muted small" style="margin:0">No activity recorded yet.</p>
         </div>
       {% endif %}
     </div>
 
-    <aside style="display:flex; flex-direction:column; gap:1rem">
-      <div class="card">
-        <h3>Accounts by role</h3>
-        <div class="bars" style="margin-top:.75rem">
+    <!-- Right column: health panels. -->
+    <div style="display:flex; flex-direction:column; gap:1rem">
+
+      <div class="panel">
+        <div class="panel__head"><h3>Role distribution</h3></div>
+        <div class="panel__body">
           {% set total = by_role.values() | sum %}
-          {% for role in Role %}
-            {% set count = by_role.get(role.value, 0) %}
-            <div class="bar__row">
-              <span class="bar__label">{{ role.label }}</span>
-              <span class="bar__track">
-                <span class="bar__fill"
-                      style="width: {{ (count / total * 100) | round(1) if total else 0 }}%"></span>
-              </span>
-              <span class="bar__value">{{ count }}</span>
-            </div>
-          {% endfor %}
+          <div class="health">
+            {% for role in Role %}
+              {% set count = by_role.get(role.value, 0) %}
+              <div class="health__row">
+                <span class="health__label">{{ role.label }}</span>
+                <span class="health__track">
+                  <span class="health__fill"
+                        style="width: {{ (count / total * 100) | round(1) if total else 0 }}%"></span>
+                </span>
+                <span class="health__value">{{ count }}</span>
+              </div>
+            {% endfor %}
+          </div>
         </div>
-        <a href="/admin/users" class="btn btn--secondary btn--sm" style="margin-top:.75rem">
-          Manage accounts
-        </a>
       </div>
 
-      <div class="card">
-        <h3>Analysis models</h3>
-        <dl class="kv" style="margin-top:.5rem">
-          <dt>Classifier</dt>
-          <dd>
-            {% if models.classifier %}
-              <span class="badge badge--pass">online</span>
-            {% else %}
-              <span class="badge badge--fail">missing</span>
-            {% endif %}
-          </dd>
-          <dt>Detector</dt>
-          <dd>
-            {% if models.detector %}
-              <span class="badge badge--pass">online</span>
-            {% else %}
-              <span class="badge badge--fail">missing</span>
-            {% endif %}
-          </dd>
-          <dt>Device</dt><dd class="mono">{{ models.device }}</dd>
-        </dl>
-        <a href="/admin/system" class="btn btn--secondary btn--sm" style="margin-top:.75rem">
-          System details
-        </a>
+      <div class="panel">
+        <div class="panel__head"><h3>Analysis models</h3></div>
+        <div class="panel__body">
+          <div class="health">
+            <div class="health__row">
+              <span class="health__label">Classifier</span>
+              <span>
+                {% if models.classifier %}
+                  <span class="badge badge--pass">online</span>
+                {% else %}
+                  <span class="badge badge--fail">missing</span>
+                {% endif %}
+              </span>
+              <span></span>
+            </div>
+            <div class="health__row">
+              <span class="health__label">Detector</span>
+              <span>
+                {% if models.detector %}
+                  <span class="badge badge--pass">online</span>
+                {% else %}
+                  <span class="badge badge--fail">missing</span>
+                {% endif %}
+              </span>
+              <span></span>
+            </div>
+            <div class="health__row">
+              <span class="health__label">Device</span>
+              <span class="mono">{{ models.device }}</span>
+              <span></span>
+            </div>
+          </div>
+          <a href="/admin/system" class="btn btn--secondary btn--sm"
+             style="margin-top:.75rem">System detail</a>
+        </div>
       </div>
 
       {% if signins %}
-      <div class="card">
-        <h3>Latest sign-ins</h3>
-        <div style="margin-top:.4rem">
-          {% for account in signins %}
-          <div style="padding:.35rem 0; border-bottom:1px solid var(--border)">
-            <strong class="small">{{ account.username }}</strong>
-            <span class="role-pill role-pill--{{ account.role.value }}">
-              {{ account.role.label }}
-            </span>
-            <div class="muted small">{{ account.last_login_at | time_ago }}</div>
-          </div>
-          {% endfor %}
+      <div class="panel">
+        <div class="panel__head"><h3>Recent sign-ins</h3></div>
+        {% for account in signins %}
+        <div class="logline" style="grid-template-columns: 1fr auto">
+          <span>
+            <span class="logline__who">{{ account.username }}</span>
+            <span class="role-pill role-pill--{{ account.role.value }}"
+                  style="margin-left:.35rem">{{ account.role.label }}</span>
+          </span>
+          <span class="logline__when">{{ account.last_login_at | time_ago }}</span>
         </div>
+        {% endfor %}
       </div>
       {% endif %}
-    </aside>
+    </div>
   </div>
 </div>
 {% endblock %}

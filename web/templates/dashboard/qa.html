@@ -1,129 +1,115 @@
 {% extends "base.html" %}
-{% block title %}Quality overview{% endblock %}
+{% block title %}Review workbench{% endblock %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="/static/css/roles.css?v={{ asset_version() }}">
+{% endblock %}
 
 {% block content %}
-<div class="page">
-  <div class="page__head">
-    <div>
-      <h1>Quality overview</h1>
-      <p class="muted">
-        Plant-wide inspection activity and your review workload.
-        <span class="live-dot" title="Updating automatically"></span>
-        <span class="muted small" id="live-time"></span>
-      </p>
-    </div>
-    <div class="spacer"></div>
-    <a href="/review" class="btn btn--primary">
-      Review queue{% if metrics.pending %} · {{ metrics.pending }}{% endif %}
-    </a>
-    <a href="/reports" class="btn btn--secondary">Analytics</a>
-  </div>
+<div class="workbench">
 
-  {% if metrics.pending %}
-    <div class="alert alert--warn">
-      <strong>{{ metrics.pending }} surface(s) awaiting your decision.</strong>
-      Material stays on hold until each is confirmed or overturned.
-      <a href="/review">Open the queue →</a>
-    </div>
-  {% endif %}
-
-  <div class="grid grid--4" style="margin-bottom:1rem">
-    <div class="card stat">
-      <span class="stat__label">Awaiting review</span>
-      <span class="stat__value" data-live="pending" style="color:var(--review)">
-        {{ metrics.pending }}
-      </span>
-      <span class="stat__hint">your queue</span>
-    </div>
-    <div class="card stat">
-      <span class="stat__label">Reject rate</span>
-      <span class="stat__value" data-live="fail_rate" data-live-format="percent"
-            style="color:var(--fail)">
-        {{ metrics.fail_rate | percent }}
-      </span>
-      <span class="stat__hint">last 7 days</span>
-    </div>
-    <div class="card stat">
-      <span class="stat__label">Model agreement</span>
-      <span class="stat__value">
-        {% if metrics.agreement is not none %}{{ metrics.agreement | percent }}{% else %}—{% endif %}
-      </span>
-      <span class="stat__hint">
-        {{ metrics.overturned }} of {{ metrics.reviewed }} overturned
-      </span>
-    </div>
-    <div class="card stat">
-      <span class="stat__label">Inspected</span>
-      <span class="stat__value" data-live="total">{{ metrics.total }}</span>
-      <span class="stat__hint">{{ metrics.week_total }} this week</span>
-    </div>
-  </div>
-
-  <div class="grid grid--sidebar">
-    <div class="card card--flush">
-      <div class="card__head">
-        <h2>Next in your queue</h2>
-        <div class="spacer"></div>
-        <a href="/review" class="btn btn--secondary btn--sm">Full queue</a>
-      </div>
-
-      {% if queue %}
-      <div class="table-wrap">
-        <table class="data">
-          <thead>
-            <tr><th></th><th>Surface</th><th>Defect</th><th>Confidence</th>
-                <th>Waiting</th><th></th></tr>
-          </thead>
-          <tbody>
-            {% for item in queue %}
-            <tr>
-              <td>
-                <a href="/inspection/{{ item.id }}">
-                  <img class="thumb" loading="lazy"
-                       src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}"
-                       alt="">
-                </a>
-              </td>
-              <td>
-                <a href="/inspection/{{ item.id }}">{{ item.original_filename }}</a>
-                <div class="muted small">{{ item.created_by.username }}</div>
-              </td>
-              <td>
-                {{ item.predicted_class or '—' }}
-                <div>
-                  <span class="badge {{ item.verdict | verdict_class }}">{{ item.verdict.value }}</span>
-                </div>
-              </td>
-              <td>
-                {{ item.confidence | percent if item.confidence else '—' }}
-                {% if item.confidence_band %}
-                  <div>
-                    <span class="badge {% if item.confidence_band == 'high' %}badge--pass{% elif item.confidence_band == 'medium' %}badge--warn{% else %}badge--neutral{% endif %}">
-                      {{ item.confidence_band }}
-                    </span>
-                  </div>
-                {% endif %}
-              </td>
-              <td class="muted small nowrap">{{ item.created_at | time_ago }}</td>
-              <td class="right">
-                <a href="/inspection/{{ item.id }}" class="btn btn--primary btn--sm">Review</a>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-        <div class="empty">
-          <span class="empty__icon">✅</span>
-          <p>Your queue is clear.</p>
-        </div>
+  <!-- LEFT RAIL: the worklist. Sticky, so it stays put while the analysis
+       column on the right scrolls. -->
+  <aside class="rail">
+    <div class="rail__head">
+      <strong>Awaiting your decision</strong>
+      {% if metrics.pending %}
+        <span class="rail__count">{{ metrics.pending }}</span>
       {% endif %}
     </div>
 
-    <aside style="display:flex; flex-direction:column; gap:1rem">
+    {% if queue %}
+    <div class="rail__list">
+      {% for item in queue %}
+      <a class="qrow" href="/inspection/{{ item.id }}">
+        <img loading="lazy" alt=""
+             src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}">
+        <span>
+          <span class="qrow__name">{{ item.predicted_class or 'unclassified' }}</span>
+          <span class="qrow__meta">
+            {{ item.created_by.username }} · {{ item.created_at | time_ago }}
+          </span>
+        </span>
+        <span style="text-align:right">
+          <span class="qrow__conf">
+            {{ item.confidence | percent(0) if item.confidence else '—' }}
+          </span>
+          <span class="qrow__meta" style="display:block">
+            {{ item.confidence_band or item.verdict.value | lower }}
+          </span>
+        </span>
+      </a>
+      {% endfor %}
+    </div>
+    <div class="rail__foot">
+      <a href="/review" class="btn btn--primary btn--block btn--sm">
+        Open full queue
+      </a>
+    </div>
+    {% else %}
+      <div class="rail__empty">
+        <span style="font-size:1.6rem; display:block">✅</span>
+        <p class="small" style="margin:.4rem 0 0">Queue is clear.</p>
+      </div>
+    {% endif %}
+  </aside>
+
+  <!-- RIGHT COLUMN: analysis. -->
+  <div>
+    <div class="page__head" style="margin-bottom:1rem">
+      <div>
+        <h1 style="margin:0">Quality overview</h1>
+        <p class="muted" style="margin:.15rem 0 0">
+          Plant-wide, last 7 days
+          <span class="live-dot" title="Updating automatically"></span>
+          <span class="muted small" id="live-time"></span>
+        </p>
+      </div>
+      <div class="spacer"></div>
+      <a href="/reports" class="btn btn--secondary btn--sm">Analytics</a>
+      <a href="/reports/print" target="_blank" class="btn btn--secondary btn--sm">Report</a>
+    </div>
+
+    <div class="wb-kpis">
+      <div class="wb-kpi wb-kpi--alert">
+        <span class="wb-kpi__label">Awaiting review</span>
+        <span class="wb-kpi__value" data-live="pending">{{ metrics.pending }}</span>
+        <span class="wb-kpi__note">material on hold</span>
+      </div>
+      <div class="wb-kpi wb-kpi--bad">
+        <span class="wb-kpi__label">Reject rate</span>
+        <span class="wb-kpi__value" data-live="fail_rate" data-live-format="percent">
+          {{ metrics.fail_rate | percent }}
+        </span>
+        <span class="wb-kpi__note">{{ metrics.week_total }} inspected</span>
+      </div>
+      <div class="wb-kpi {% if metrics.agreement is not none and metrics.agreement < 0.8 %}wb-kpi--alert{% else %}wb-kpi--good{% endif %}">
+        <span class="wb-kpi__label">Model agreement</span>
+        <span class="wb-kpi__value">
+          {% if metrics.agreement is not none %}{{ metrics.agreement | percent }}{% else %}—{% endif %}
+        </span>
+        <span class="wb-kpi__note">
+          {{ metrics.overturned }} of {{ metrics.reviewed }} overturned
+        </span>
+      </div>
+      <div class="wb-kpi">
+        <span class="wb-kpi__label">Total inspected</span>
+        <span class="wb-kpi__value" data-live="total">{{ metrics.total }}</span>
+        <span class="wb-kpi__note">all time</span>
+      </div>
+    </div>
+
+    {% if metrics.agreement is not none and metrics.agreement < 0.8 and metrics.reviewed %}
+      <div class="alert alert--warn">
+        <strong>Agreement below 80%.</strong> The model is being overturned often
+        enough to suggest it has drifted from what the line is currently producing.
+        Worth retraining on recent plant images.
+      </div>
+    {% endif %}
+
+    <div class="grid grid--2">
       <div class="card">
-        <h3>Verdict mix — 7 days</h3>
+        <h3>Verdict mix</h3>
         {% set week = verdicts.PASS + verdicts.FAIL + verdicts.REVIEW %}
         {% if week %}
         <div class="bars" style="margin-top:.75rem">
@@ -143,9 +129,9 @@
         {% endif %}
       </div>
 
-      {% if distribution %}
       <div class="card">
         <h3>Defect distribution</h3>
+        {% if distribution %}
         {% set top = distribution.values() | max %}
         <div class="bars" style="margin-top:.75rem">
           {% for name, count in distribution.items() %}
@@ -158,40 +144,32 @@
           </div>
           {% endfor %}
         </div>
+        {% else %}
+          <p class="muted small">Nothing classified this week.</p>
+        {% endif %}
       </div>
-      {% endif %}
+    </div>
 
-      {% if operators %}
-      <div class="card">
-        <h3>Operator throughput</h3>
-        <div class="table-wrap" style="margin-top:.4rem">
-          <table class="data">
-            <tbody>
-              {% for row in operators %}
-              <tr>
-                <td>{{ row.name }}<div class="muted small">{{ row.username }}</div></td>
-                <td class="right"><strong>{{ row.count }}</strong></td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        <p class="muted small" style="margin:.5rem 0 0">Surfaces inspected, last 7 days.</p>
+    {% if operators %}
+    <div class="card card--flush" style="margin-top:1rem">
+      <div class="card__head"><h3>Who is inspecting</h3></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr><th>Operator</th><th class="right">Inspected</th></tr>
+          </thead>
+          <tbody>
+            {% for row in operators %}
+            <tr>
+              <td>{{ row.name }}<div class="muted small">{{ row.username }}</div></td>
+              <td class="right"><strong>{{ row.count }}</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
-      {% endif %}
-
-      <div class="card">
-        <h3>Reports</h3>
-        <p class="muted small">Download or print the quality record.</p>
-        <div class="btn-row" style="margin-top:.6rem">
-          <a href="/reports" class="btn btn--secondary btn--sm">Analytics</a>
-          <a href="/reports/export.csv" class="btn btn--secondary btn--sm">CSV</a>
-          <a href="/reports/print" class="btn btn--secondary btn--sm" target="_blank">
-            Printable report
-          </a>
-        </div>
-      </div>
-    </aside>
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
