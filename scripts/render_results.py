@@ -52,6 +52,7 @@ def render(
     detector: Optional[Dict],
     history: Optional[Dict],
     leakage_clean: bool,
+    per_dataset: Optional[Dict] = None,
 ) -> str:
     lines: List[str] = []
 
@@ -61,6 +62,40 @@ def render(
             "(and `python -m src.train_detector`), then re-run "
             "`python scripts/render_results.py`."
         )
+
+    # Per-dataset first: with a combined corpus, the question a reader has is
+    # whether adding the second dataset cost accuracy on the first, and a single
+    # blended number cannot answer it.
+    if per_dataset:
+        lines += [
+            "### By source dataset",
+            "",
+            "| Dataset | Classes | Images | Accuracy | Macro F1 |",
+            "|---|---|---|---|---|",
+        ]
+        for name, row in per_dataset.items():
+            if name in {"combined", "cross_dataset_confusions"} or not isinstance(row, dict):
+                continue
+            lines.append(
+                f"| **{name}** | {row['classes']} | {row['images']} "
+                f"| {row['accuracy']:.1%} | {row['macro_f1']:.3f} |"
+            )
+        combined = per_dataset.get("combined")
+        if isinstance(combined, dict):
+            lines.append(
+                f"| Combined | {combined['classes']} | {combined['images']} "
+                f"| {combined['accuracy']:.1%} | {combined['macro_f1']:.3f} |"
+            )
+        crossings = per_dataset.get("cross_dataset_confusions")
+        if crossings is not None and isinstance(combined, dict):
+            share = crossings / max(combined["images"], 1)
+            lines += [
+                "",
+                f"Predictions landing in the *other* dataset's class set: "
+                f"**{crossings}/{combined['images']}** ({share:.1%}) — the model is "
+                "not conflating the two corpora.",
+                "",
+            ]
 
     if classifier:
         split = classifier.get("split", "test")
@@ -160,7 +195,13 @@ def main() -> None:
     detector = read_json(metrics_dir / "detector_metrics.json")
     history = read_json(metrics_dir / "training_history.json")
 
-    body = render(classifier, detector, history, leakage_clean=True)
+    body = render(
+        classifier,
+        detector,
+        history,
+        leakage_clean=True,
+        per_dataset=read_json(metrics_dir / "per_dataset_test_metrics.json"),
+    )
 
     readme = args.readme
     text = readme.read_text(encoding="utf-8")

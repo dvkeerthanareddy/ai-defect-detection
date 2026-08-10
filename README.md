@@ -6,16 +6,19 @@ pipeline that **classifies** the defect type, **localises** it with bounding
 boxes, and folds both into an auditable **PASS / FAIL / REVIEW** decision —
 delivered as a **role-based web platform** with a human reviewer in the loop.
 
-Built on the NEU-DET benchmark (Northeastern University surface defect
-database): 1 800 grayscale images of hot-rolled steel strip across six defect
-categories.
+Trained on two industrial corpora — **NEU-DET** (1,800 hot-rolled strip crops)
+and **GC10-DET** (2,312 full sheet-metal plates) — giving 15 defect categories
+across three process stages, and a size range from 200×200 crops to 2048×1000
+plates where a defect can be a few pixels across.
 
 | | |
 |---|---|
-| **Classification** | 98.52% accuracy · 0.9853 macro-F1 (held-out, leak-free split) |
-| **Detection** | 0.756 mAP@50 · 0.419 mAP@50-95 (YOLOv8n) |
-| **Platform** | FastAPI · 3 roles · human review workflow · audit log · CSV export |
-| **Tests** | 53 passing (ML pipeline, decision bands, access control, integration) |
+| **Defect categories** | 15, across 3 process stages, from 2 industrial datasets |
+| **Classification** | 91.1% accuracy · 0.868 macro-F1 (15 classes, held-out) |
+| **Original 6 classes** | 97.7% accuracy · 0.992 macro-F1 — held after adding 9 more |
+| **Detection** | YOLOv8n at 640px multi-scale *(training)* |
+| **Platform** | FastAPI · 3 roles, 3 distinct workspaces · review workflow · audit log |
+| **Tests** | 55 passing (pipeline, decision bands, access control, integration) |
 
 ---
 
@@ -77,12 +80,15 @@ Files are validated by *decoding* them, not by trusting the extension, and store
 under a generated name so a client filename can never influence the path on disk.
 
 **2 · Preprocessing** — converted to RGB, resized to 224×224 for the classifier
-and 320px for the detector, then normalised with ImageNet mean/std. The
+and 640px for the detector, then normalised with ImageNet mean/std. The
 normalisation matters: the backbone was pretrained on those statistics, so
-matching them is what makes transfer learning work on 1 800 images.
+matching them is what makes transfer learning work on a few thousand images.
+The detector also trains **multi-scale**, varying resolution per batch — one
+fixed size cannot suit both a 200px crop and a punching hole occupying a fraction
+of a 2048px plate.
 
-**3 · Classification — ResNet18** — answers *what* the defect is across the six
-NEU-DET categories. Pretrained on ImageNet and fine-tuned in two stages: the new
+**3 · Classification — ResNet18** — answers *what* the defect is across all 15
+categories. Pretrained on ImageNet and fine-tuned in two stages: the new
 head trains alone first so its random weights don't corrupt good features, then
 the whole network fine-tunes at a low learning rate.
 
@@ -121,8 +127,9 @@ interpret, which is the opposite of what a human-in-the-loop system is for.
 
 **Why PASS is the hard verdict.** A drawn box is positive evidence of a defect, so
 FAIL is easy to justify. Proving a surface is *clean* requires evidence of
-absence, and NEU-DET contains none — all 1 800 images have a defect. So PASS is
-reachable only when the detector runs and finds no region. Adding a `good` class
+absence, and neither corpus contains any: every one of the 4,112 training images
+has a defect. So PASS is reachable only when the detector runs and finds no
+region. Adding a `good` class
 from real plant images is the highest-value next step, and the pipeline already
 supports it: set `inference.defect_free_class: good` in
 [configs/config.yaml](configs/config.yaml) and a confident defect-free prediction
@@ -141,22 +148,19 @@ The logic lives in one tested pure function,
 | Localisation | YOLOv8n | *Where* is it, and how many regions? |
 | Decision | Rule layer over both | PASS / FAIL / REVIEW + severity band |
 
-The measured per-class detection quality justifies running both:
+Per-class detection quality varies sharply, and that variation is the argument
+for running both models. On the six-class corpus, sharply bounded defects scored
+around **0.92 mAP@50** (`patches`, `scratches`) while diffuse `crazing` managed
+only **0.39** — the detector nearly fails on a crack network spread across the
+whole surface, while the classifier identifies it above 95% confidence.
 
-| Defect | Detection mAP@50 |
-|---|---|
-| `patches` | 0.923 |
-| `scratches` | 0.913 |
-| `inclusion` | 0.855 |
-| `pitted_surface` | 0.773 |
-| `rolled-in_scale` | 0.679 |
-| **`crazing`** | **0.394** |
+Current per-class figures are published on the platform's **How it works** page,
+read directly from `reports/metrics/detector_metrics.json` rather than
+transcribed, so they cannot go stale after a retrain.
 
-`crazing` is a crack network across the whole surface — there is no tight box to
-draw, and the detector nearly fails on it while the classifier identifies it at
-95%+ confidence. When a defect is classified but not localised the severity is
-reported as `unlocalised` rather than `none`, so "FAIL / severity: none" never
-reads as a contradiction.
+When a defect is classified but not localised, severity is reported as
+`unlocalised` rather than `none` — so "FAIL / severity: none" never reads as a
+contradiction.
 
 A classifier alone returns a label with no location, so an operator cannot
 verify the call and the mill cannot map a defect back to a position on the coil.
@@ -173,14 +177,55 @@ expensive failure is a confidently wrong call, not an abstention.
 
 ## Defect categories
 
+Fifteen categories drawn from two industrial corpora, grouped by the process
+stage each belongs to.
+
+**Rolled strip surface** — NEU-DET, 200×200 crops
+
 | Class | What it is |
 |---|---|
 | `crazing` | Fine network of surface cracks, usually thermal stress |
-| `inclusion` | Non-metallic material rolled into the surface |
+| `inclusion` | Non-metallic material or foreign matter rolled into the surface |
 | `patches` | Irregular discoloured regions from uneven oxide or coating |
 | `pitted_surface` | Clusters of small cavities, typically corrosion related |
 | `rolled-in_scale` | Oxide scale pressed into the strip during rolling |
 | `scratches` | Linear mechanical damage from handling or tooling |
+
+**Sheet forming and handling** — GC10-DET, 2048×1000 full plates
+
+| Class | What it is |
+|---|---|
+| `punching_hole` | Hole punched through the sheet by a press misfeed |
+| `weld_line` | Seam where two coils were joined before processing |
+| `crescent_gap` | Crescent-shaped loss of material at the strip edge |
+| `crease` | Fold mark from mishandling or uneven coiling |
+| `waist_folding` | Transverse fold across the width of the strip |
+| `rolled_pit` | Depression pressed in by debris carried on a roll |
+
+**Surface contamination** — GC10-DET
+
+| Class | What it is |
+|---|---|
+| `water_spot` | Residual water marks after cooling or rinsing |
+| `oil_spot` | Lubricant or hydraulic oil contamination |
+| `silk_spot` | Fine silk-like streaking from uneven rolling |
+
+### Combining two datasets
+
+The two corpora use different vocabularies, so `configs/config.yaml` carries an
+`aliases` map per dataset. GC10-DET labels everything in pinyin (`1_chongkong`,
+`2_hanfeng`) and files images in numbered folders; both spellings map onto the
+shared taxonomy, and its `7_yiwu` (foreign object) **merges into** the existing
+`inclusion` class rather than becoming a sixteenth near-duplicate.
+
+Two quirks in the source data are handled rather than ignored: it ships both
+`10_yaozhe` and `10_yaozhed` for waist folding (a typo, aliased to one class), and
+one annotation carries the malformed label `d`, reported as `unknown_class:d`
+rather than silently dropped.
+
+```
+4,112 images · 7,774 boxes · 15 classes · 2 datasets
+```
 
 ---
 
@@ -404,8 +449,15 @@ Near duplicates (aHash Hamming <= 4 of 256 bits): 18 pair(s)
 PASS — no duplicate surface spans two splits.
 ```
 
-The audit exits non-zero when it finds leakage, so it works as a CI gate. All
-metrics below come from the leak-free split.
+The audit exits non-zero when it finds leakage, so it works as a CI gate.
+
+**The work paid for itself when the second dataset arrived.** GC10-DET is
+consecutive frames off a production line, so the combined corpus holds
+**15,467 near-duplicate pairs** — up from 18 — and not one spans a split. A
+per-image split on this data would have leaked badly enough to make any reported
+accuracy meaningless.
+
+All metrics below come from the leak-free split.
 
 ---
 
@@ -441,50 +493,49 @@ counted and reported rather than dropped in silence.
 
 <!-- RESULTS -->
 
-### Classification — held-out test split (270 images)
+### By source dataset
+
+| Dataset | Classes | Images | Accuracy | Macro F1 |
+|---|---|---|---|---|
+| **GC10-DET** | 10 | 370 | 85.7% | 0.802 |
+| **NEU-DET** | 6 | 302 | 97.7% | 0.992 |
+| Combined | 15 | 595 | 91.1% | 0.868 |
+
+Predictions landing in the *other* dataset's class set: **12/595** (2.0%) — the model is not conflating the two corpora.
+
+### Classification — held-out test split (595 images)
 
 | Metric | Value |
 |---|---|
-| Accuracy | **0.9852** |
-| Macro F1 | **0.9853** |
-| Macro precision | 0.9864 |
-| Macro recall | 0.9852 |
-| Weighted F1 | 0.9853 |
+| Accuracy | **0.9109** |
+| Macro F1 | **0.8680** |
+| Macro precision | 0.8664 |
+| Macro recall | 0.8796 |
+| Weighted F1 | 0.9093 |
 
 | Defect class | Precision | Recall | F1 | Support |
 |---|---|---|---|---|
-| `crazing` | 1.000 | 0.956 | 0.977 | 45 |
-| `inclusion` | 1.000 | 1.000 | 1.000 | 45 |
-| `patches` | 0.918 | 1.000 | 0.957 | 45 |
-| `pitted_surface` | 1.000 | 0.956 | 0.977 | 45 |
+| `crazing` | 1.000 | 1.000 | 1.000 | 45 |
+| `crease` | 0.714 | 0.714 | 0.714 | 7 |
+| `crescent_gap` | 0.853 | 1.000 | 0.921 | 29 |
+| `inclusion` | 0.933 | 0.909 | 0.921 | 77 |
+| `oil_spot` | 0.885 | 0.767 | 0.821 | 30 |
+| `patches` | 1.000 | 1.000 | 1.000 | 45 |
+| `pitted_surface` | 1.000 | 1.000 | 1.000 | 45 |
+| `punching_hole` | 0.628 | 0.818 | 0.711 | 33 |
 | `rolled-in_scale` | 1.000 | 1.000 | 1.000 | 45 |
+| `rolled_pit` | 0.500 | 0.750 | 0.600 | 4 |
 | `scratches` | 1.000 | 1.000 | 1.000 | 45 |
+| `silk_spot` | 0.933 | 1.000 | 0.966 | 84 |
+| `waist_folding` | 0.870 | 0.909 | 0.889 | 22 |
+| `water_spot` | 0.895 | 0.791 | 0.840 | 43 |
+| `weld_line` | 0.786 | 0.537 | 0.638 | 41 |
 
-Trained in **7.3 minutes** on Apple Silicon (MPS) — resnet18, 13 epochs run (best at epoch 7, early stopping on validation macro-F1).
-
-### Detection — YOLOv8
-
-| Metric | Value |
-|---|---|
-| mAP@50 | **0.7560** |
-| mAP@50-95 | **0.4189** |
-| Precision | 0.6964 |
-| Recall | 0.6960 |
-
-| Defect class | mAP@50 |
-|---|---|
-| `crazing` | 0.394 |
-| `inclusion` | 0.855 |
-| `patches` | 0.923 |
-| `pitted_surface` | 0.772 |
-| `rolled-in_scale` | 0.678 |
-| `scratches` | 0.913 |
-
-Base weights `yolov8n.pt`, 50 epochs at 320px.
+Trained in **9.8 minutes** on Apple Silicon (MPS) — resnet18, 12 epochs run (best at epoch 6, early stopping on validation macro-F1).
 
 All figures above come from a split verified free of duplicate leakage — see [Finding and fixing a train/test leak](#finding-and-fixing-a-traintest-leak).
 
-Mean softmax confidence on correct predictions: **0.953**; on incorrect ones: **0.667**.
+Mean softmax confidence on correct predictions: **0.866**; on incorrect ones: **0.643**.
 
 <!-- /RESULTS -->
 
@@ -534,23 +585,27 @@ Mean softmax confidence on correct predictions: **0.953**; on incorrect ones: **
 
 ## Limitations
 
-- **NEU-DET has no defect-free class.** Every one of the 1 800 images contains a
-  defect, so the classifier can only answer "which of these six", never "this
+- **No defect-free class.** Every one of the 4,112 training images contains a
+  defect, so the classifier can only answer "which of these fifteen", never "this
   plate is clean". A confident classification therefore always maps to FAIL, and
-  a PASS verdict can only come from the detector finding no regions. A real
-  deployment needs a seventh `good` class (or a one-class anomaly model) trained
-  on defect-free surfaces from the actual line — this is the single biggest gap
-  between this project and something a mill could install.
-- Trained on one benchmark dataset (hot-rolled strip). Transfer to a different
-  mill, lighting rig, or camera would require recalibration and new labels.
-  High benchmark accuracy is not evidence of that transfer.
-- The classifier predicts one class per image; genuinely co-occurring defects
-  need a multi-label head.
-- Severity thresholds (critical ≥ 15% area or ≥ 5 regions) are an engineering
-  placeholder, not a customer acceptance spec.
-- Latency is measured on a single image on CPU/MPS. True line-rate throughput
-  would need batching, a GPU or an exported ONNX/TensorRT model, and a camera
-  trigger integration that is out of scope here.
+  PASS can only come from the detector finding no regions. A real deployment needs
+  a `good` class trained on defect-free surfaces from the actual line — the single
+  biggest gap between this and something a mill could install. The pipeline
+  already supports it via `inference.defect_free_class`.
+- **Thin classes are thin.** `rolled_pit` has 31 images total and 4 in the test
+  split; `crease` has 53. Their per-class scores are barely measurements. These
+  need more data, not more epochs.
+- **`weld_line` and `crescent_gap` are genuinely confusable** — both are
+  edge-geometry defects, and three of the five most confident mistakes are one
+  called as the other. Recall on `weld_line` is 0.537.
+- **Two benchmarks, not your line.** Accuracy here is not evidence of transfer to
+  different lighting, cameras or steel grades.
+- **One label per surface.** Real plates often carry several defect types at once;
+  the classifier reports the dominant one and only the detector shows the rest.
+- **Severity thresholds are an engineering placeholder**, not a customer
+  acceptance spec.
+- **Latency is single-image** on CPU/MPS. Line-rate throughput needs batching and
+  an exported runtime.
 
 ---
 
