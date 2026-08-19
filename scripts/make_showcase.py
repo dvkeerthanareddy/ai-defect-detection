@@ -34,13 +34,28 @@ from src.predict import CLASS_COLOURS, DefectInspector  # noqa: E402
 
 # One example per defect type that shows well: a mix of tightly-boxed defects and
 # the diffuse texture case, so the page is honest about what the detector can do.
+# Every class in the taxonomy, so the landing page shows the full range the system
+# covers rather than the six it started with. The blurbs say what the defect is and,
+# where it matters, why the two models disagree on it — a texture defect the detector
+# cannot box is a real property of the problem, not a gap to hide.
 SHOWCASE = [
+    # --- NEU-DET: hot-rolled strip -------------------------------------------
     ("scratches", "Linear mechanical damage — sharply bounded, detector excels"),
     ("patches", "Irregular discoloured regions — highest detection score"),
     ("inclusion", "Non-metallic material rolled into the surface"),
     ("pitted_surface", "Clusters of small corrosion cavities"),
     ("rolled-in_scale", "Oxide scale pressed into the strip"),
     ("crazing", "Diffuse crack network — classifier leads, boxes are sparse"),
+    # --- GC10-DET: sheet metal ------------------------------------------------
+    ("punching_hole", "Punching damage on formed sheet — crisp, high-scoring boxes"),
+    ("weld_line", "Seam where two coils were joined; often paired with other faults"),
+    ("crescent_gap", "Crescent-shaped edge loss from the shear"),
+    ("water_spot", "Residual cooling water marks — faint, easily confused with oil"),
+    ("oil_spot", "Lubricant contamination left on the surface"),
+    ("silk_spot", "Fine streaked texture across the sheet"),
+    ("rolled_pit", "Small indentations rolled into the sheet — the rarest class"),
+    ("crease", "Fold line from handling — few training examples, weakest detection"),
+    ("waist_folding", "Folding along the strip waist"),
 ]
 
 OUTPUT_DIR = ROOT / "web" / "static" / "img" / "showcase"
@@ -99,6 +114,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=None)
     parser.add_argument("--scale", type=int, default=2, help="upscale factor")
+    parser.add_argument(
+        "--max-width",
+        type=int,
+        default=720,
+        help="cap the written width; the largest on-page use is the card hover",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -146,10 +167,22 @@ def main() -> None:
             original, chosen_result.detections, cfg.classes, scale
         )
 
+        # NEU-DET crops are 200px and want upscaling to stay legible; GC10 plates
+        # are 2048px and, doubled, produce ~1 MB files for something the landing
+        # page renders at 130px wide. Fifteen classes of that is ~16 MB of imagery
+        # on the first page a plant loads over its own network. Upscale first, then
+        # cap — so the small crops still gain and the large plates stop being
+        # shipped at twenty times the resolution anyone sees.
+        if before.width > args.max_width:
+            ratio = args.max_width / before.width
+            target = (args.max_width, max(1, round(before.height * ratio)))
+            before = before.resize(target, Image.LANCZOS)
+            after = after.resize(target, Image.LANCZOS)
+
         before_name = f"{defect}_before.jpg"
         after_name = f"{defect}_after.jpg"
-        before.save(OUTPUT_DIR / before_name, quality=88, optimize=True)
-        after.save(OUTPUT_DIR / after_name, quality=88, optimize=True)
+        before.save(OUTPUT_DIR / before_name, quality=86, optimize=True)
+        after.save(OUTPUT_DIR / after_name, quality=86, optimize=True)
 
         manifest.append(
             {

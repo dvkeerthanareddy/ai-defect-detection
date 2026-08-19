@@ -397,7 +397,6 @@ table.data tbody tr:last-child td { border-bottom: none; }
   padding: .75rem; display: grid; place-items: center;
 }
 .image-panel img { max-width: 100%; border-radius: 6px; display: block; }
-.image-tabs { display: flex; gap: .4rem; margin-bottom: .6rem; }
 
 .kv { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem;
       font-size: .9rem; }
@@ -621,3 +620,191 @@ table.data tbody tr:last-child td { border-bottom: none; }
   .live-dot { animation: none; }
   .is-updated { animation: none; }
 }
+
+
+/* ---- defect-type chips --------------------------------------------------
+   One surface can carry several defect types at once, so the headline needs to
+   list them compactly rather than name a single "predicted class". */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .15rem .5rem;
+  margin: 0 .2rem .2rem 0;
+  border-radius: var(--radius-sm, 6px);
+  font-size: .78rem;
+  font-weight: 600;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+.chip--defect {
+  background: var(--steel-100);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+/* Deliberately louder: two defect types on one plate is the case an operator
+   must not skim past, because it usually means two separate upstream causes. */
+.chip--multi {
+  background: var(--review-soft);
+  color: var(--review);
+  border: 1px solid transparent;
+}
+
+/* ==========================================================================
+   Image comparison slider (inspection detail)
+   Two images stacked in one frame; the top one is clipped at the slider
+   position so the boundary sweeps across a single set of pixels. Comparing in
+   place is the whole point — a tab toggle makes a reviewer flip back and forth
+   and judge alignment from memory.
+   ========================================================================== */
+
+/* Matches the panel this replaced: a dark mat with the image centred on it. */
+.imgcompare {
+  --split: 55%;
+  background: #0a0b0e;
+  border-radius: var(--radius-lg);
+  padding: .75rem;
+  display: grid;
+  place-items: center;
+}
+/* Sized to the image, not to the column. NEU-DET crops are 200x200 and stretching
+   one to full column width just magnifies JPEG artefacts until the boxes look
+   softer than the defect they mark. Large GC10 plates are still capped at 100%. */
+.imgcompare__frame {
+  position: relative;
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 6px;
+  line-height: 0;                 /* kill the inline-image descender gap */
+  touch-action: pan-y;            /* let a vertical swipe still scroll the page */
+}
+.imgcompare__img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* The clipped layer is absolutely positioned over the base image and sized to
+   the frame, so both images land on exactly the same pixels. */
+.imgcompare__clip {
+  position: absolute;
+  inset: 0;
+  width: var(--split);
+  overflow: hidden;
+}
+.imgcompare__clip .imgcompare__img {
+  position: absolute;
+  top: 0; left: 0;
+  height: 100%;
+  width: auto;
+  max-width: none;
+}
+
+.imgcompare__handle {
+  position: absolute;
+  top: 0; bottom: 0;
+  left: var(--split);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--accent);
+  pointer-events: none;           /* the range input underneath takes the input */
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .35);
+}
+.imgcompare__grip {
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 30px; height: 30px;
+  margin: -15px 0 0 -15px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
+}
+/* Two chevrons drawn from borders, so no icon font or SVG is needed. */
+.imgcompare__grip::before,
+.imgcompare__grip::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 0; height: 0;
+  margin-top: -4px;
+  border: 4px solid transparent;
+}
+.imgcompare__grip::before { left: 4px;  border-right-color: #1a1204; }
+.imgcompare__grip::after  { right: 4px; border-left-color:  #1a1204; }
+
+.imgcompare__tag {
+  position: absolute;
+  top: .5rem;
+  padding: .12rem .45rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, .62);
+  color: #fff;
+  font-size: .7rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  line-height: 1.5;
+  pointer-events: none;
+}
+.imgimgcompare__tag--left  { left: .5rem; }
+.imgimgcompare__tag--right { right: .5rem; }
+
+/* The real control, stretched over the frame and made invisible. Keeping a
+   native range means keyboard, touch and assistive tech work without any
+   bespoke handling; only its painted parts are hidden. */
+.imgcompare__range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+}
+.imgcompare__range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 44px; height: 100%;      /* a comfortable drag target, not a 1px line */
+  cursor: ew-resize;
+}
+.imgcompare__range::-moz-range-thumb {
+  width: 44px; height: 100%;
+  border: 0; background: transparent;
+  cursor: ew-resize;
+}
+/* Focus must land on something visible, since the input itself is transparent. */
+.imgcompare__range:focus-visible ~ .imgcompare__handle .imgcompare__grip {
+  outline: 3px solid var(--info);
+  outline-offset: 3px;
+}
+
+/* ---- material disposition -------------------------------------------------
+   The verdict says what the models saw; this says what to do with the steel.
+   Deliberately a separate block from the verdict banner rather than another line
+   inside it — an operator scanning the page needs the action to be findable
+   without reading the reasoning first. */
+.disposition {
+  display: block;
+  margin: 0 0 1rem;
+  padding: .85rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: var(--radius);
+}
+.disposition__head {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  flex-wrap: wrap;
+}
+.disposition--release   { border-left-color: var(--pass); }
+.disposition--downgrade { border-left-color: var(--info); }
+.disposition--rework    { border-left-color: var(--review); }
+.disposition--scrap     { border-left-color: var(--fail); }
+.disposition--hold      { border-left-color: var(--review); }

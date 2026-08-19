@@ -69,8 +69,13 @@ class Config:
         resolved = []
         for entry in entries:
             directory = Path(entry["dir"])
+            # Copy the entry rather than rebuilding it from known keys: a
+            # rebuild silently drops any field added to the YAML later, which is
+            # exactly how MT-Defect's `exclude` went missing and its masks were
+            # ingested as surfaces. Only the two derived fields are overridden.
             resolved.append(
                 {
+                    **entry,
                     "name": entry.get("name", directory.name),
                     "dir": directory if directory.is_absolute() else ROOT / directory,
                     "aliases": entry.get("aliases") or {},

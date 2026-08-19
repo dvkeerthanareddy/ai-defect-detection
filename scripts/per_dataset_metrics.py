@@ -67,10 +67,28 @@ def main() -> None:
 
     cfg = load_config(args.config)
     device = get_device()
-    model, classes, image_size, _ = load_checkpoint(
+    model, classes, image_size, checkpoint_metrics = load_checkpoint(
         cfg.path("models_dir") / "classifier.pt", device=device
     )
+    # The checkpoint may have a sigmoid (multi-label) head. argmax over its logits
+    # is still meaningful — it is the single most likely defect — but it answers a
+    # different question than the multi-label report does, so say which one this is
+    # rather than letting two "accuracy" numbers sit next to each other unlabelled.
+    multi_label = bool(checkpoint_metrics.get("multi_label"))
+    scoring = (
+        "top-1 predicted class vs the image's primary folder label"
+        if multi_label
+        else "predicted class vs true class"
+    )
+    if multi_label:
+        print(
+            "Note: multi-label checkpoint. Scoring the single highest-scoring class\n"
+            "      against each image's primary label — this is a per-dataset "
+            "top-1 figure,\n      not the multi-label macro-F1 in "
+            "classifier_test_metrics.json."
+        )
     transform = build_inference_transform(image_size)
+    threshold = float(cfg.inference.get("multi_label_threshold", 0.5))
 
     ownership = classes_per_dataset(cfg)
     split_dir = cfg.path("processed_dir") / args.split
@@ -80,6 +98,12 @@ def main() -> None:
     targets: List[int] = []
     predictions: List[int] = []
     labels_seen: List[str] = []
+    # Whether the image's own folder label was among the classes the model called
+    # *present*. Under a multi-label head this is the fair per-dataset question:
+    # top-1 marks a plate wrong when the strongest score names a second defect that
+    # is genuinely there, which is a labelling artefact, not a miss.
+    label_found: List[bool] = []
+    predicted_counts: List[int] = []
 
     model.eval()
     with torch.no_grad():
@@ -92,18 +116,32 @@ def main() -> None:
                     continue
                 with Image.open(path) as handle:
                     tensor = transform(handle.convert("RGB")).unsqueeze(0).to(device)
+                # argmax is invariant to softmax/sigmoid, so this line is correct
+                # for both head types; only its interpretation differs.
                 logits = model(tensor)
-                predictions.append(int(F.softmax(logits, dim=1).argmax().item()))
+                predictions.append(int(logits.argmax(dim=1).item()))
                 targets.append(index)
                 labels_seen.append(label)
+                if multi_label:
+                    present = (torch.sigmoid(logits)[0] >= threshold).cpu().numpy()
+                    label_found.append(bool(present[index]))
+                    predicted_counts.append(int(present.sum()))
+                else:
+                    label_found.append(predictions[-1] == index)
+                    predicted_counts.append(1)
 
     targets_arr = np.array(targets)
     predictions_arr = np.array(predictions)
     labels_arr = np.array(labels_seen)
+    found_arr = np.array(label_found)
+    counts_arr = np.array(predicted_counts)
 
     report: Dict[str, dict] = {}
-    print(f"\n{'dataset':<12}{'classes':>9}{'images':>8}{'accuracy':>10}{'macro F1':>10}")
-    print("-" * 49)
+    print(
+        f"\n{'dataset':<12}{'classes':>9}{'images':>8}{'top-1':>9}"
+        f"{'macro F1':>10}{'label found':>13}"
+    )
+    print("-" * 61)
 
     for name, owned in ownership.items():
         mask = np.isin(labels_arr, owned)
@@ -126,16 +164,19 @@ def main() -> None:
             average="macro",
             zero_division=0,
         )
+        found = float(found_arr[mask].mean())
         report[name] = {
             "classes": len(owned),
             "class_names": owned,
             "images": int(mask.sum()),
             "accuracy": round(accuracy, 4),
             "macro_f1": round(float(macro), 4),
+            "label_found_rate": round(found, 4),
+            "mean_defects_predicted": round(float(counts_arr[mask].mean()), 3),
         }
         print(
             f"{name:<12}{len(owned):>9}{int(mask.sum()):>8}"
-            f"{accuracy:>10.4f}{macro:>10.4f}"
+            f"{accuracy:>9.4f}{macro:>10.4f}{found:>13.4f}"
         )
 
     combined_accuracy = float((targets_arr == predictions_arr).mean())
@@ -148,11 +189,21 @@ def main() -> None:
         "accuracy": round(combined_accuracy, 4),
         "macro_f1": round(float(combined_macro), 4),
     }
-    print("-" * 49)
+    report["combined"]["label_found_rate"] = round(float(found_arr.mean()), 4)
+    report["combined"]["mean_defects_predicted"] = round(float(counts_arr.mean()), 3)
+    print("-" * 61)
     print(
         f"{'combined':<12}{len(classes):>9}{len(targets_arr):>8}"
-        f"{combined_accuracy:>10.4f}{combined_macro:>10.4f}"
+        f"{combined_accuracy:>9.4f}{combined_macro:>10.4f}"
+        f"{found_arr.mean():>13.4f}"
     )
+    if multi_label:
+        missed = int((~found_arr).sum())
+        also_present = int((~found_arr & (counts_arr > 0)).sum())
+        print(
+            f"\nLabelled defect not in the predicted set: {missed}/{len(found_arr)}"
+            f"  (of those, {also_present} still named some other defect)"
+        )
 
     # Cross-dataset confusion: a prediction that lands in the *other* dataset's
     # class set is the clearest sign the two corpora are being conflated.
@@ -164,6 +215,8 @@ def main() -> None:
         if owner_of.get(classes[true_index]) != owner_of.get(classes[predicted_index]):
             crossings += 1
     report["cross_dataset_confusions"] = crossings
+    report["scoring"] = scoring
+    report["multi_label_checkpoint"] = multi_label
     print(
         f"\nPredictions landing in the other dataset's class set: "
         f"{crossings}/{len(targets_arr)} "

@@ -70,47 +70,101 @@ def render(
         lines += [
             "### By source dataset",
             "",
-            "| Dataset | Classes | Images | Accuracy | Macro F1 |",
-            "|---|---|---|---|---|",
+            "| Dataset | Classes | Images | Top-1 | Macro F1 | Labelled defect found |",
+            "|---|---|---|---|---|---|",
         ]
-        for name, row in per_dataset.items():
-            if name in {"combined", "cross_dataset_confusions"} or not isinstance(row, dict):
-                continue
-            lines.append(
-                f"| **{name}** | {row['classes']} | {row['images']} "
-                f"| {row['accuracy']:.1%} | {row['macro_f1']:.3f} |"
+
+        def dataset_row(label: str, row: Dict) -> str:
+            found = row.get("label_found_rate")
+            found_cell = f"{found:.1%}" if found is not None else "—"
+            return (
+                f"| {label} | {row['classes']} | {row['images']} "
+                f"| {row['accuracy']:.1%} | {row['macro_f1']:.3f} | {found_cell} |"
             )
+
+        for name, row in per_dataset.items():
+            if name in {
+                "combined",
+                "cross_dataset_confusions",
+                "scoring",
+                "multi_label_checkpoint",
+            } or not isinstance(row, dict):
+                continue
+            lines.append(dataset_row(f"**{name}**", row))
         combined = per_dataset.get("combined")
         if isinstance(combined, dict):
-            lines.append(
-                f"| Combined | {combined['classes']} | {combined['images']} "
-                f"| {combined['accuracy']:.1%} | {combined['macro_f1']:.3f} |"
-            )
+            lines.append(dataset_row("Combined", combined))
+        if per_dataset.get("multi_label_checkpoint"):
+            lines += [
+                "",
+                "*Top-1* compares the single highest-scoring class against each "
+                "image's primary folder label. On a surface carrying two defects "
+                "that undercounts the model — the strongest score may name the "
+                "*other* defect, which is genuinely present. **Labelled defect "
+                "found** is the fairer column: how often the labelled defect "
+                "appears anywhere in the predicted set.",
+            ]
         crossings = per_dataset.get("cross_dataset_confusions")
         if crossings is not None and isinstance(combined, dict):
             share = crossings / max(combined["images"], 1)
             lines += [
                 "",
-                f"Predictions landing in the *other* dataset's class set: "
+                f"Predictions landing in *another* dataset's class set: "
                 f"**{crossings}/{combined['images']}** ({share:.1%}) — the model is "
-                "not conflating the two corpora.",
+                "not conflating the corpora.",
                 "",
             ]
 
     if classifier:
         split = classifier.get("split", "test")
+        is_multi = bool(classifier.get("multi_label"))
+        heading = "Multi-label classification" if is_multi else "Classification"
         lines += [
-            f"### Classification — held-out {split} split "
+            f"### {heading} — held-out {split} split "
             f"({classifier['num_images']} images)",
             "",
-            "| Metric | Value |",
-            "|---|---|",
-            f"| Accuracy | **{classifier['accuracy']:.4f}** |",
-            f"| Macro F1 | **{classifier['macro_f1']:.4f}** |",
-            f"| Macro precision | {classifier['macro_precision']:.4f} |",
-            f"| Macro recall | {classifier['macro_recall']:.4f} |",
-            f"| Weighted F1 | {classifier['weighted_f1']:.4f} |",
-            "",
+        ]
+        if is_multi:
+            # Under a sigmoid head every class is an independent yes/no, so the
+            # headline number must say *which* accuracy it is: exact match demands
+            # every decision be right on an image, and is far stricter than the
+            # single-label accuracy a reader will assume.
+            lines += [
+                f"The classifier has a **sigmoid head**: each of the "
+                f"{len(classifier['per_class'])} classes is an independent "
+                f"present/absent decision, so one image can be "
+                f"reported as carrying several defects (threshold "
+                f"{classifier.get('threshold', 0.5)}).",
+                "",
+                "| Metric | Value |",
+                "|---|---|",
+                f"| Macro F1 | **{classifier['macro_f1']:.4f}** |",
+                f"| Micro F1 | **{classifier['micro_f1']:.4f}** |",
+                f"| Exact-match accuracy | **{classifier['accuracy']:.4f}** "
+                f"(all {len(classifier['per_class'])} decisions correct) |",
+                f"| Hamming loss | {classifier['hamming_loss']:.4f} |",
+                f"| Macro precision | {classifier['macro_precision']:.4f} |",
+                f"| Macro recall | {classifier['macro_recall']:.4f} |",
+                f"| Defects per image (true / predicted) | "
+                f"{classifier['mean_labels_per_image_true']} / "
+                f"{classifier['mean_labels_per_image_pred']} |",
+                f"| Multi-defect images (true / predicted) | "
+                f"{classifier['multi_defect_images_true']} / "
+                f"{classifier['multi_defect_images_pred']} |",
+                "",
+            ]
+        else:
+            lines += [
+                "| Metric | Value |",
+                "|---|---|",
+                f"| Accuracy | **{classifier['accuracy']:.4f}** |",
+                f"| Macro F1 | **{classifier['macro_f1']:.4f}** |",
+                f"| Macro precision | {classifier['macro_precision']:.4f} |",
+                f"| Macro recall | {classifier['macro_recall']:.4f} |",
+                f"| Weighted F1 | {classifier['weighted_f1']:.4f} |",
+                "",
+            ]
+        lines += [
             "| Defect class | Precision | Recall | F1 | Support |",
             "|---|---|---|---|---|",
         ]

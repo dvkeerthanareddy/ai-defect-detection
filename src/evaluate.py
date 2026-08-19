@@ -161,11 +161,140 @@ def top_confident_errors(
     ]
 
 
+def evaluate_multilabel(cfg: Config, split: str, threshold: float) -> Dict[str, object]:
+    """Score a sigmoid-head checkpoint against multi-hot targets.
+
+    Reported separately from the single-label path because the numbers are not
+    comparable. "Accuracy" here is **exact match** — every class on the surface
+    predicted correctly — which is far harsher than single-label accuracy, so
+    quoting the two side by side without saying which is which would mislead.
+    """
+    from sklearn.metrics import (
+        hamming_loss,
+        precision_recall_fscore_support,
+    )
+
+    from src.datasets import build_multilabel_dataloaders
+
+    device = get_device()
+    model, classes, image_size, train_metrics = load_checkpoint(
+        cfg.path("models_dir") / "classifier.pt", device=device
+    )
+
+    _, _, test_loader, _ = build_multilabel_dataloaders(
+        manifest_path=cfg.path("metrics_dir") / "manifest.csv",
+        classes=classes,
+        datasets=cfg.datasets,
+        image_size=image_size,
+        batch_size=32,
+        num_workers=2,
+    )
+
+    predictions, targets = [], []
+    model.eval()
+    with torch.no_grad():
+        for images, batch_targets in tqdm(
+            test_loader, desc="evaluating", ncols=88, leave=False
+        ):
+            probabilities = torch.sigmoid(model(images.to(device))).cpu().numpy()
+            predictions.append((probabilities >= threshold).astype(int))
+            targets.append(batch_targets.int().numpy())
+
+    predicted = np.concatenate(predictions)
+    actual = np.concatenate(targets)
+
+    macro = precision_recall_fscore_support(
+        actual, predicted, average="macro", zero_division=0
+    )
+    micro = precision_recall_fscore_support(
+        actual, predicted, average="micro", zero_division=0
+    )
+    per_class_pr = precision_recall_fscore_support(
+        actual, predicted, average=None, zero_division=0
+    )
+
+    exact_match = float((predicted == actual).all(axis=1).mean())
+    results: Dict[str, object] = {
+        "split": split,
+        "multi_label": True,
+        "threshold": threshold,
+        "num_images": int(len(actual)),
+        # Named "accuracy" for the same key shape as the single-label report, but
+        # it is exact-match subset accuracy — see the docstring.
+        "accuracy": round(exact_match, 4),
+        "exact_match_accuracy": round(exact_match, 4),
+        "hamming_loss": round(float(hamming_loss(actual, predicted)), 4),
+        "macro_precision": round(float(macro[0]), 4),
+        "macro_recall": round(float(macro[1]), 4),
+        "macro_f1": round(float(macro[2]), 4),
+        "micro_f1": round(float(micro[2]), 4),
+        "weighted_f1": round(
+            float(
+                precision_recall_fscore_support(
+                    actual, predicted, average="weighted", zero_division=0
+                )[2]
+            ),
+            4,
+        ),
+        "mean_labels_per_image_true": round(float(actual.sum(axis=1).mean()), 3),
+        "mean_labels_per_image_pred": round(float(predicted.sum(axis=1).mean()), 3),
+        "multi_defect_images_true": int((actual.sum(axis=1) > 1).sum()),
+        "multi_defect_images_pred": int((predicted.sum(axis=1) > 1).sum()),
+        "per_class": {
+            name: {
+                "precision": round(float(per_class_pr[0][i]), 4),
+                "recall": round(float(per_class_pr[1][i]), 4),
+                "f1": round(float(per_class_pr[2][i]), 4),
+                "support": int(per_class_pr[3][i]),
+            }
+            for i, name in enumerate(classes)
+        },
+        "checkpoint_val_metrics": train_metrics,
+    }
+
+    print(f"\n{'=' * 62}\nMULTI-LABEL TEST RESULTS ({split}, {len(actual)} images)\n{'=' * 62}")
+    print(f"Macro F1            : {macro[2]:.4f}")
+    print(f"Micro F1            : {micro[2]:.4f}")
+    print(f"Exact-match accuracy: {exact_match:.4f}  (every class right)")
+    print(f"Hamming loss        : {results['hamming_loss']}")
+    print(
+        f"Labels per image    : {results['mean_labels_per_image_true']} true, "
+        f"{results['mean_labels_per_image_pred']} predicted"
+    )
+    print(
+        f"Multi-defect images : {results['multi_defect_images_true']} true, "
+        f"{results['multi_defect_images_pred']} predicted"
+    )
+    print(f"\n{'class':<20}{'precision':>11}{'recall':>9}{'f1':>9}{'support':>9}")
+    print("-" * 58)
+    for name in classes:
+        row = results["per_class"][name]
+        print(
+            f"{name:<20}{row['precision']:>11.3f}{row['recall']:>9.3f}"
+            f"{row['f1']:>9.3f}{row['support']:>9}"
+        )
+
+    metrics_path = cfg.path("metrics_dir") / f"classifier_{split}_metrics.json"
+    metrics_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(metrics_path, "w", encoding="utf-8") as fh:
+        json.dump(results, fh, indent=2)
+    print(f"\nMetrics : {metrics_path}")
+    return results
+
+
 def evaluate(cfg: Config, split: str) -> Dict[str, object]:
     device = get_device()
     model, classes, image_size, train_metrics = load_checkpoint(
         cfg.path("models_dir") / "classifier.pt", device=device
     )
+
+    # A sigmoid checkpoint scored with argmax would silently report only the
+    # strongest class and call every co-occurring defect a miss, so the mode is
+    # taken from the checkpoint rather than assumed.
+    if train_metrics.get("multi_label"):
+        return evaluate_multilabel(
+            cfg, split, float(cfg.inference.get("multi_label_threshold", 0.5))
+        )
 
     split_dir = cfg.path("processed_dir") / split
     if not split_dir.exists():

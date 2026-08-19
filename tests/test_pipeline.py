@@ -381,6 +381,164 @@ def test_low_confidence_goes_to_review_not_fail():
     assert "too low to act on" in reason
 
 
+def test_reason_names_every_defect_found_not_just_the_strongest():
+    """The stored explanation must match the stored record.
+
+    The verdict is driven by the strongest score, but a plate carrying two defects
+    logged as "classified as inclusion" sends the mill after one cause when there
+    were two — and that sentence is what a reviewer reads months later.
+    """
+    verdict, reason = decide_verdict(
+        "inclusion", 0.99, 0, present_defects=["inclusion", "scratches"], **BANDS
+    )
+    assert verdict == "FAIL"
+    assert "inclusion and scratches" in reason
+    assert "2 defect types" in reason
+
+    # A single defect must not gain the plural phrasing.
+    _, single = decide_verdict(
+        "inclusion", 0.99, 0, present_defects=["inclusion"], **BANDS
+    )
+    assert "inclusion with 0.99 confidence" in single
+    assert "defect types" not in single
+
+    # Omitting the argument entirely must behave as before, so existing callers
+    # and stored rows keep their wording.
+    _, legacy = decide_verdict("inclusion", 0.99, 0, **BANDS)
+    assert legacy == single
+
+
+def test_clean_and_defective_at_once_goes_to_review():
+    """A sigmoid head can score one surface as both clean and cracked.
+
+    The scores are independent, so this contradiction is reachable — and resolving
+    it by believing the larger number would release defective material whenever
+    "defect-free" happened to edge ahead. It must escalate instead.
+    """
+    verdict, reason = decide_verdict(
+        "defect_free", 0.91, 0,
+        defect_free_class="defect_free",
+        present_defects=["crack"],
+        clean_score=0.91,
+        **BANDS,
+    )
+    assert verdict == "REVIEW", "a contradiction must never auto-dispose material"
+    assert "cannot both be true" in reason
+
+    # A genuinely clean surface still passes.
+    verdict, _ = decide_verdict(
+        "defect_free", 0.97, 0,
+        defect_free_class="defect_free",
+        present_defects=[],
+        clean_score=0.97,
+        **BANDS,
+    )
+    assert verdict == "PASS"
+
+    # A confident defect with a negligible clean score takes the normal path.
+    verdict, _ = decide_verdict(
+        "crack", 0.93, 0,
+        defect_free_class="defect_free",
+        present_defects=["crack"],
+        clean_score=0.02,
+        **BANDS,
+    )
+    assert verdict == "FAIL"
+
+
+def test_defect_free_is_never_reported_as_a_defect():
+    """The clean class must not leak into the list of defects found.
+
+    It is a class the model predicts, but counting it as a defect would put it in
+    the plant's defect distribution and route "defect_free" to a process owner.
+    """
+    from src.predict import collect_present_defects
+
+    found = collect_present_defects(
+        {"defect_free": 0.96, "crack": 0.10},
+        [],
+        multi_label=True,
+        present_threshold=0.5,
+        defect_free_class="defect_free",
+    )
+    assert found == {}, f"clean class leaked into defects: {found}"
+
+
+def test_every_class_has_documentation_and_process_knowledge():
+    """Adding a class to the taxonomy must not silently skip the human-facing half.
+
+    A new class with no catalogue entry vanishes from the public defect list, and
+    one with no process knowledge produces an inspection that names a defect but
+    cannot say what causes it or who owns it — the exact gap this product exists to
+    close. Both failures are invisible at runtime, so they are caught here.
+    """
+    from src.config import load_config
+    from web.knowledge import PROCESS_KNOWLEDGE
+    from web.routers.public import DEFECT_CATALOGUE
+
+    classes = set(load_config().classes)
+    defects = classes - {"defect_free"}
+
+    catalogued = {entry["slug"] for entry in DEFECT_CATALOGUE}
+    assert defects - catalogued == set(), (
+        f"defect classes missing a public catalogue entry: {sorted(defects - catalogued)}"
+    )
+    assert catalogued - defects == set(), (
+        f"catalogue lists classes the model cannot predict: {sorted(catalogued - defects)}"
+    )
+
+    # Every class, including defect_free, needs an entry: the detail page reads it
+    # for the clean case too.
+    missing = classes - set(PROCESS_KNOWLEDGE)
+    assert missing == set(), f"classes with no process knowledge: {sorted(missing)}"
+
+    for slug, entry in PROCESS_KNOWLEDGE.items():
+        for field in ("cause", "owner", "action"):
+            assert entry.get(field), f"{slug} has no {field}"
+
+
+def test_certified_clean_surface_is_released_not_held():
+    """Regression: a clean surface was being held for review.
+
+    Severity is marked "unlocalised" when a surface is confidently classified but
+    the detector drew no box — written for texture defects like crazing, where the
+    missing box is a genuine gap in the evidence. Once a defect-free class existed
+    the same rule fired on clean surfaces, where no box is the *correct* outcome,
+    and the disposition layer then refused to release perfectly good material.
+    """
+    from web.knowledge import disposition
+
+    # The clean path: no defects, nothing localised, severity none.
+    assert disposition("PASS", "none", [], 0.0)["key"] == "release"
+
+    # The rule it must not break: a confidently classified defect with no box is
+    # still a defect, and must never be released.
+    held = disposition("FAIL", "unlocalised", ["crazing"], 0.0)
+    assert held["key"] == "scrap"
+
+    # And a surface marked unlocalised with no identified defect stays held —
+    # that combination means the evidence is genuinely incomplete.
+    assert disposition("FAIL", "unlocalised", [], 0.0)["key"] == "hold"
+
+
+def test_disposition_separates_structural_from_cosmetic():
+    """A verdict is not a decision — these four outcomes have very different costs."""
+    from web.knowledge import disposition
+
+    # Structural, however small: cannot be downgraded and sold.
+    assert disposition("FAIL", "minor", ["crazing"], 0.01)["key"] == "scrap"
+    # Cosmetic and light: sell at a lower surface grade.
+    assert disposition("FAIL", "minor", ["water_spot"], 0.02)["key"] == "downgrade"
+    # Cosmetic but extensive: reprocessing beats losing the grade.
+    assert disposition("FAIL", "major", ["water_spot"], 0.30)["key"] == "rework"
+    # Unsettled: never dispose of material automatically.
+    assert disposition("REVIEW", "minor", ["silk_spot"], 0.01)["key"] == "hold"
+    # Clean.
+    assert disposition("PASS", "none", [], 0.0)["key"] == "release"
+    # One structural defect among cosmetic ones still forces scrap.
+    assert disposition("FAIL", "minor", ["water_spot", "inclusion"], 0.02)["key"] == "scrap"
+
+
 def test_localised_region_fails_regardless_of_classifier_confidence():
     """A drawn box is direct evidence, so it outranks a hesitant classifier."""
     verdict, reason = decide_verdict("patches", 0.33, 2, **BANDS)

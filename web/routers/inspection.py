@@ -185,6 +185,7 @@ async def create_inspection(
             detection_count=len(result.detections),
             detections_json=json.dumps([d.__dict__ for d in result.detections]),
             probabilities_json=json.dumps(result.class_probabilities),
+            present_defects_json=json.dumps(result.present_defects),
             latency_ms=latency_ms,
             created_by_id=user.id,
             batch_id=batch.id if batch else None,

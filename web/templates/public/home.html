@@ -6,6 +6,8 @@
 {% endblock %}
 
 {% block content %}
+<div class="scrollbar-progress" aria-hidden="true"></div>
+
 <h1 class="sr-only">
   {{ settings.app_name }} — AI surface defect inspection for iron and steel
   manufacturing
@@ -17,9 +19,21 @@
      page reads as "instrument" without needing a screenshot pinned beside it. #}
   <div class="hero__grid" aria-hidden="true"></div>
   <div class="hero__glow" aria-hidden="true"></div>
+  {# Two OriginKit ideas rebuilt in plain CSS/JS, kept because they suit an
+     inspection instrument rather than because they are pretty: a sensor-array dot
+     field that responds to proximity, and a measurement reticle tracking the
+     pointer. Both are pure decoration, so they are aria-hidden, sit behind the
+     copy, and switch off entirely under prefers-reduced-motion. #}
+  <div class="dotfield" data-dotfield aria-hidden="true"></div>
+  <div class="reticle" data-reticle aria-hidden="true">
+    <span class="reticle__x"></span>
+    <span class="reticle__y"></span>
+    <span class="reticle__box"></span>
+    <span class="reticle__read" data-reticle-read>0000, 0000</span>
+  </div>
 
   <div class="hero__center">
-    <span class="hero__eyebrow">Computer vision for steel quality</span>
+    <span class="hero__eyebrow shimmer">Computer vision for steel quality</span>
 
     <h1>
       Catch
@@ -44,10 +58,10 @@
 
     <div class="hero__actions">
       {% if user %}
-        <a href="/dashboard" class="btn btn--primary btn--lg">Go to dashboard</a>
+        <a href="/dashboard" class="btn btn--primary btn--lg border-trail">Go to dashboard</a>
         <a href="/inspection/new" class="btn btn--ghost btn--lg">Run an inspection</a>
       {% else %}
-        <a href="/login" class="btn btn--primary btn--lg">Sign in to the platform</a>
+        <a href="/login" class="btn btn--primary btn--lg border-trail">Sign in to the platform</a>
         <a href="#how" class="btn btn--ghost btn--lg">See how it works</a>
       {% endif %}
     </div>
@@ -224,7 +238,7 @@
     </div>
     <div class="grid grid--3 reveal--stagger">
       {% for item in capabilities %}
-      <div class="feature">
+      <div class="feature spotlight">
         <span class="feature__icon">{{ item.icon }}</span>
         <h3>{{ item.title }}</h3>
         <p>{{ item.body }}</p>
@@ -295,7 +309,7 @@
       </h3>
       <div class="dgrid reveal--stagger">
         {% for defect in group.defects %}
-        <article class="dcard" {% if defect.shot %}tabindex="0"{% endif %}>
+        <article class="dcard tilt" {% if defect.shot %}tabindex="0"{% endif %}>
           {% if defect.shot %}
           <div class="dcard__frame">
             <img src="{{ defect.shot.before }}" loading="lazy"
@@ -331,6 +345,42 @@
 </section>
 
 <!-- ================= CTA ================= -->
+<!-- Answers to what a plant actually asks before buying, kept on the public page
+     so the questions are settled before anyone signs in. Native <details> would
+     be simpler, but it cannot animate its own height, and the one-open-at-a-time
+     behaviour has to be scripted either way. Buttons carry the ARIA state so the
+     section works for a screen reader with JavaScript disabled. -->
+<section class="section section--alt" id="faq">
+  <div class="section__inner">
+    <div class="section__head reveal">
+      <h2>Before you deploy it on a line</h2>
+      <p class="muted">
+        The things a quality manager asks first — what it catches, what it costs to
+        run, and what happens when it is unsure.
+      </p>
+    </div>
+
+    <div class="faq reveal">
+      {% for item in faqs %}
+      <div class="faq__item">
+        <h3 class="faq__q">
+          <button type="button" class="faq__trigger" aria-expanded="false"
+                  aria-controls="faq-panel-{{ loop.index }}"
+                  id="faq-trigger-{{ loop.index }}">
+            <span>{{ item.q }}</span>
+            <span class="faq__mark" aria-hidden="true"></span>
+          </button>
+        </h3>
+        <div class="faq__panel" id="faq-panel-{{ loop.index }}" role="region"
+             aria-labelledby="faq-trigger-{{ loop.index }}">
+          <div class="faq__answer"><p>{{ item.a }}</p></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
 <section class="cta">
   <div class="cta__inner reveal">
     <h2>{{ 'Back to work?' if user else 'Try the platform' }}</h2>
@@ -344,10 +394,10 @@
     </p>
     <div class="btn-row">
       {% if user %}
-        <a href="/dashboard" class="btn btn--primary">Open dashboard</a>
+        <a href="/dashboard" class="btn btn--primary border-trail">Open dashboard</a>
         <a href="/inspection/new" class="btn btn--ghost">New inspection</a>
       {% else %}
-        <a href="/login" class="btn btn--primary">Sign in</a>
+        <a href="/login" class="btn btn--primary border-trail">Sign in</a>
         <a href="/technology" class="btn btn--ghost">How it works</a>
       {% endif %}
     </div>

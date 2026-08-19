@@ -223,6 +223,11 @@ def export_csv(
             "final_verdict",
             "overturned",
             "defect_class",
+            # All types found, pipe-separated, so a spreadsheet filter can still
+            # match one type inside a multi-defect plate. The single defect_class
+            # column stays for anyone whose pivot table already keys on it.
+            "defect_types",
+            "defect_type_count",
             "confidence",
             "severity",
             "defect_regions",
@@ -244,6 +249,8 @@ def export_csv(
                 item.final_verdict.value,
                 "yes" if item.was_overturned else "no",
                 item.predicted_class or "",
+                "|".join(item.present_defects.keys()),
+                item.defect_type_count,
                 f"{item.confidence:.4f}" if item.confidence is not None else "",
                 item.severity,
                 item.detection_count,
@@ -303,17 +310,37 @@ def printable_report(
     severity_mix: Dict[str, int] = {}
     reviewed = overturned = 0
 
+    # Counted per defect *type*, not per plate: a plate carrying a weld line and a
+    # punching hole is two occurrences of two different upstream causes, and rolling
+    # it up under one class is how a recurring fault stays invisible in the numbers.
+    # The consequence is that these counts sum to more than len(rows), which the
+    # template states rather than leaving the reader to reconcile.
+    multi_defect_plates = 0
+    co_occurrence: Dict[str, int] = {}
+
     for item in rows:
         verdict_counts[item.final_verdict.value] += 1
-        if item.predicted_class:
-            distribution[item.predicted_class] = (
-                distribution.get(item.predicted_class, 0) + 1
-            )
+        for name in item.present_defects:
+            distribution[name] = distribution.get(name, 0) + 1
+        if item.has_multiple_defect_types:
+            multi_defect_plates += 1
+            # Which types keep turning up together — the pairing is the diagnostic
+            # signal, since two defects sharing a cause will co-occur repeatedly.
+            names = sorted(item.present_defects)
+            for i, first in enumerate(names):
+                for second in names[i + 1:]:
+                    key = f"{first} + {second}"
+                    co_occurrence[key] = co_occurrence.get(key, 0) + 1
         severity_mix[item.severity] = severity_mix.get(item.severity, 0) + 1
         if item.is_reviewed:
             reviewed += 1
             if item.was_overturned:
                 overturned += 1
+
+    distribution = dict(
+        sorted(distribution.items(), key=lambda kv: kv[1], reverse=True)
+    )
+    top_pairs = sorted(co_occurrence.items(), key=lambda kv: kv[1], reverse=True)[:6]
 
     record_audit(
         session,
@@ -335,7 +362,9 @@ def printable_report(
             "rows": rows,
             "total": len(rows),
             "verdict_counts": verdict_counts,
-            "distribution": dict(sorted(distribution.items(), key=lambda kv: -kv[1])),
+            "distribution": distribution,
+            "multi_defect_plates": multi_defect_plates,
+            "top_pairs": top_pairs,
             "severity_mix": dict(sorted(severity_mix.items(), key=lambda kv: -kv[1])),
             "review": {
                 "reviewed": reviewed,
@@ -382,6 +411,8 @@ def export_json(
                 "model": {
                     "verdict": item.verdict.value,
                     "defect_class": item.predicted_class,
+                    "defect_types": item.present_defects,
+                    "defect_type_count": item.defect_type_count,
                     "confidence": item.confidence,
                     "confidence_band": item.confidence_band,
                     "regions": item.detection_count,

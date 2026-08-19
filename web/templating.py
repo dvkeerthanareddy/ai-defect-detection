@@ -71,10 +71,42 @@ def severity_class(severity: str) -> str:
     }.get(severity, "badge--neutral")
 
 
+def filesize(value: object) -> str:
+    """Bytes as something an administrator can read at a glance.
+
+    Binary units (1024), because that is what `du` and Finder report for the same
+    files — showing 15.0 MB next to a tool that says 14.2 MiB invites a bug report.
+    """
+    try:
+        size = float(value or 0)
+    except (TypeError, ValueError):
+        return "—"
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def defect_label(name: object) -> str:
+    """Human-readable name for a taxonomy class id.
+
+    The ids come straight from the source datasets ("rolled-in_scale",
+    "pitted_surface"), which is right for the model and wrong for a report a
+    quality engineer signs. Only the presentation changes — the id stays the key
+    everywhere it is compared or stored.
+    """
+    if not name:
+        return "—"
+    return str(name).replace("_", " ").replace("-", " ").strip().capitalize()
+
+
 templates.env.filters["datetime"] = format_datetime
 templates.env.filters["time_ago"] = time_ago
 templates.env.filters["percent"] = percent
 templates.env.filters["verdict_class"] = verdict_class
+templates.env.filters["defect_label"] = defect_label
+templates.env.filters["filesize"] = filesize
 templates.env.filters["severity_class"] = severity_class
 
 def _asset_version() -> str:

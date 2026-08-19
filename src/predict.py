@@ -79,6 +79,11 @@ class InspectionResult:
     # so an engineer never has to guess what the rule did.
     decision_reason: str = ""
     class_probabilities: Dict[str, float] = field(default_factory=dict)
+    # Every defect class the models consider present, not just the dominant one:
+    # {class: {"score", "regions", "source"}}. ~15% of real plates carry more than
+    # one defect type, so a single label is wrong by construction on those.
+    present_defects: Dict[str, Dict[str, object]] = field(default_factory=dict)
+    multi_label: bool = False
     detections: List[Detection] = field(default_factory=list)
     defect_area_fraction: float = 0.0
     severity: str = "none"
@@ -116,6 +121,8 @@ def decide_verdict(
     defect_free_class: Optional[str] = None,
     classifier_ran: bool = True,
     detector_ran: bool = True,
+    present_defects: Optional[Sequence[str]] = None,
+    clean_score: Optional[float] = None,
 ) -> Tuple[str, str]:
     """Map model output onto PASS / FAIL / REVIEW. Returns ``(verdict, reason)``.
 
@@ -146,9 +153,36 @@ def decide_verdict(
     confident = confidence is not None and confidence >= high_confidence
     uncertain = confidence is not None and confidence < review_confidence
 
+    def name_defects() -> str:
+        """Name every defect found, not just the strongest.
+
+        The verdict is driven by the strongest score, but the reason is what a
+        reviewer reads, and saying "classified as inclusion" on a plate that also
+        carries scratches understates what the record actually holds.
+        """
+        names = list(present_defects or ([predicted_class] if predicted_class else []))
+        if len(names) <= 1:
+            return names[0] if names else "an unrecognised defect"
+        return ", ".join(names[:-1]) + f" and {names[-1]}"
+
+    multiple = len(present_defects or ()) > 1
+
     # A model that was asked for but is missing leaves us with nothing to judge.
     if not classifier_ran and not detector_ran:
         return REVIEW, "No model was available to inspect this surface."
+
+    # A sigmoid head scores every class independently, so it is entirely possible
+    # for it to call one surface both clean and cracked. That is a contradiction,
+    # not a ranking to resolve by taking the larger number — silently believing the
+    # higher score would release defective material whenever "clean" happened to
+    # edge ahead. Send it to a person.
+    if defect_free_class and clean_score is not None and present_defects:
+        if clean_score >= review_confidence:
+            return REVIEW, (
+                f"The classifier scored this surface as defect-free ({clean_score:.2f}) "
+                f"while also finding {name_defects()}. The two cannot both be true, "
+                "so it needs a human decision."
+            )
 
     # An explicit defect-free class, when the deployment has one.
     if defect_free_class and predicted_class == defect_free_class:
@@ -168,14 +202,27 @@ def decide_verdict(
     # A localised region is direct evidence, independent of the classifier.
     if boxed:
         plural = "" if detection_count == 1 else "s"
+        detail = (
+            f" Defect types found: {name_defects()}."
+            if present_defects
+            else ""
+        )
         return FAIL, (
-            f"{detection_count} defect region{plural} localised on the surface."
+            f"{detection_count} defect region{plural} localised on the "
+            f"surface.{detail}"
         )
 
     if confidence is not None:
         if confident:
+            if multiple:
+                return FAIL, (
+                    f"Classified as {name_defects()} — "
+                    f"{len(present_defects or ())} defect types on one surface. "
+                    f"Strongest score {confidence:.2f}, at or above the "
+                    f"{high_confidence:.2f} automatic band."
+                )
             return FAIL, (
-                f"Classified as {predicted_class} with {confidence:.2f} confidence, "
+                f"Classified as {name_defects()} with {confidence:.2f} confidence, "
                 f"at or above the {high_confidence:.2f} automatic band."
             )
         if uncertain:
@@ -193,6 +240,66 @@ def decide_verdict(
     return PASS, "No defect region was localised and no classifier contradicted it."
 
 
+def collect_present_defects(
+    class_probabilities: Dict[str, float],
+    detections: Sequence["Detection"],
+    *,
+    multi_label: bool,
+    present_threshold: float,
+    defect_free_class: Optional[str] = None,
+) -> Dict[str, Dict[str, object]]:
+    """Every defect class the models think is on this surface, with its evidence.
+
+    Two independent sources are merged:
+
+    * **the detector** — any class it drew a box for is present by direct
+      evidence, and the box count matters for severity;
+    * **the classifier** — a class scoring above ``present_threshold``. This is
+      only meaningful for a multi-label (sigmoid) head, where scores are
+      independent. Under softmax the scores compete and sum to 1, so a
+      second-place value of 0.3 means "probably not this" rather than "also
+      this" — reading it as co-presence would invent defects.
+
+    Each entry records where the evidence came from, so the UI can distinguish a
+    localised defect from one the classifier inferred without a box.
+    """
+    present: Dict[str, Dict[str, object]] = {}
+
+    for detection in detections:
+        entry = present.setdefault(
+            detection.label, {"score": 0.0, "regions": 0, "source": "detector"}
+        )
+        entry["regions"] = int(entry["regions"]) + 1
+        entry["score"] = max(float(entry["score"]), float(detection.confidence))
+
+    if multi_label:
+        for label, score in class_probabilities.items():
+            if score < present_threshold:
+                continue
+            if label in present:
+                present[label]["source"] = "both"
+                present[label]["score"] = max(float(present[label]["score"]), score)
+            else:
+                present[label] = {
+                    "score": score,
+                    "regions": 0,
+                    "source": "classifier",
+                }
+
+    # "Defect-free" is a class the classifier can predict, but it is not a defect
+    # and must never appear in a list of defects found — it would be counted in
+    # plant defect distributions and routed to a process owner. Its score is read
+    # separately by the decision layer, which is where a surface asserted clean
+    # *and* defective is resolved.
+    if defect_free_class:
+        present.pop(defect_free_class, None)
+
+    # Strongest evidence first, so the UI leads with the most certain finding.
+    return dict(
+        sorted(present.items(), key=lambda kv: -float(kv[1]["score"]))
+    )
+
+
 class DefectInspector:
     """Loads the two models on demand and runs the inspection pipeline."""
 
@@ -202,6 +309,8 @@ class DefectInspector:
         self._classifier: Optional[torch.nn.Module] = None
         self._classes: List[str] = []
         self._transform = None
+        # True when the checkpoint was trained with a sigmoid head.
+        self._multi_label = False
         self._detector = None
         self._detector_names: Dict[int, str] = {}
         # Populated by load_detector when the detector's classes are a subset of
@@ -227,12 +336,13 @@ class DefectInspector:
     def load_classifier(self) -> None:
         if self._classifier is not None:
             return
-        model, classes, image_size, _ = load_checkpoint(
+        model, classes, image_size, metrics = load_checkpoint(
             self.classifier_path, device=self.device
         )
         self._classifier = model
         self._classes = classes
         self._transform = build_inference_transform(image_size)
+        self._multi_label = bool(metrics.get("multi_label", False))
 
     def load_detector(self) -> None:
         if self._detector is not None:
@@ -270,7 +380,14 @@ class DefectInspector:
 
         tensor = self._transform(image.convert("RGB")).unsqueeze(0).to(self.device)
         with torch.no_grad():
-            probabilities = F.softmax(self._classifier(tensor), dim=1)[0].cpu().numpy()
+            logits = self._classifier(tensor)
+            # Sigmoid for a multi-label head: each class is an independent
+            # decision, so the scores do not compete and need not sum to 1.
+            # Softmax would force exactly one winner and hide co-occurring defects.
+            if self._multi_label:
+                probabilities = torch.sigmoid(logits)[0].cpu().numpy()
+            else:
+                probabilities = F.softmax(logits, dim=1)[0].cpu().numpy()
 
         ranked = {
             self._classes[i]: round(float(probabilities[i]), 4)
@@ -369,8 +486,14 @@ class DefectInspector:
         # verdict. That is a real case, not a bug — the detector is weakest on
         # whole-surface texture defects like crazing where there is no tight box —
         # so name it instead of implying the surface is clean.
+        # Confidently classified as a *defect* — the clean class is excluded on
+        # purpose. For a defect-free surface, "no region localised" is the correct
+        # and expected outcome, not a gap in the evidence: marking it "unlocalised"
+        # made the disposition layer hold certified-clean material for review.
         confident_classification = (
-            result.confidence is not None and result.confidence >= high_confidence
+            result.confidence is not None
+            and result.confidence >= high_confidence
+            and result.predicted_class != defect_free_class
         )
         if not result.detections and confident_classification:
             result.severity = "unlocalised"
@@ -378,6 +501,17 @@ class DefectInspector:
                 "Classified as a defect but no region was localised — typical of "
                 "whole-surface texture defects. Severity needs a human estimate."
             )
+
+        result.multi_label = self._multi_label
+        result.present_defects = collect_present_defects(
+            result.class_probabilities,
+            result.detections,
+            multi_label=self._multi_label,
+            present_threshold=float(
+                inference.get("multi_label_threshold", 0.5)
+            ),
+            defect_free_class=defect_free_class,
+        )
 
         result.verdict, reason = decide_verdict(
             predicted_class=result.predicted_class,
@@ -388,8 +522,23 @@ class DefectInspector:
             defect_free_class=defect_free_class,
             classifier_ran=use_classifier and self.has_classifier(),
             detector_ran=use_detector and self.has_detector(),
+            # Ordered strongest first, so the reason names the driving class first.
+            present_defects=list(result.present_defects),
+            # Read from the raw scores, not from present_defects — the defect-free
+            # class is stripped out of that set precisely because it is not a defect.
+            clean_score=(
+                result.class_probabilities.get(defect_free_class)
+                if defect_free_class
+                else None
+            ),
         )
         result.decision_reason = reason
+
+        if len(result.present_defects) > 1:
+            result.notes.append(
+                "The headline class is the strongest score, not the only defect "
+                "found — route each type to its own process owner."
+            )
 
         return result
 

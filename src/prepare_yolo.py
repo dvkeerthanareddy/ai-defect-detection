@@ -23,6 +23,9 @@ import argparse
 import csv
 import shutil
 import xml.etree.ElementTree as ET
+
+# Share of the training set allowed to be defect-free background images.
+BACKGROUND_RATIO = 0.10
 from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -106,8 +109,9 @@ def voc_to_yolo(
         bh = (ymax - ymin) / height
         lines.append(f"{class_id} {cx:.6f} {cy:.6f} {bw:.6f} {bh:.6f}")
 
-    if not lines:
-        problems["no_valid_objects"] += 1
+    # Deliberately not flagged as a problem here. "No boxes" is only a fault once
+    # you know the image's class, which this function does not: for a defect-free
+    # surface it is the correct and useful answer. The caller decides and counts.
     return lines, problems
 
 
@@ -151,6 +155,22 @@ def build(cfg: Config, use_symlinks: bool) -> Optional[Path]:
     problems: Counter = Counter()
     boxes_per_class: Counter = Counter()
 
+    # Background images are capped rather than taken wholesale. MT-Defect offers
+    # 952 clean tiles against ~1 800 annotated defect images; feeding all of them
+    # in would make a third of the training set empty and bias the detector towards
+    # predicting nothing, trading the recall that makes it useful for a precision
+    # gain nobody asked for. Ultralytics' own guidance is roughly 10% backgrounds,
+    # which is what this budget expresses. The surplus is reported, never silent.
+    defect_free_class = str(cfg.inference.get("defect_free_class") or "")
+    defect_rows: Counter = Counter()
+    for row in annotated:
+        if row["class"] != defect_free_class:
+            defect_rows[row["split"]] += 1
+    background_budget = {
+        split: int(round(total * BACKGROUND_RATIO)) for split, total in defect_rows.items()
+    }
+    backgrounds_kept: Counter = Counter()
+
     for row in annotated:
         split, image_path = row["split"], Path(row["image_path"])
         xml_path = Path(row["annotation_path"])
@@ -160,8 +180,25 @@ def build(cfg: Config, use_symlinks: bool) -> Optional[Path]:
 
         lines, issues = voc_to_yolo(xml_path, image_path, class_lookup)
         problems.update(issues)
+
         if not lines:
-            continue
+            # An annotation with no boxes is one of two very different things.
+            #
+            # A *defect-free* surface is a genuine training signal: YOLO reads an
+            # empty label file as a background image, and showing it verified-clean
+            # product is what stops it inventing regions on good plate. Discarding
+            # those throws away the most useful part of the MT-Defect corpus.
+            #
+            # Anything else with no boxes is a broken annotation, and keeping it
+            # would teach the detector that a defective surface is clean — the
+            # opposite of the truth. Those stay skipped.
+            if row["class"] != defect_free_class:
+                problems["no_valid_objects"] += 1
+                continue
+            if backgrounds_kept[split] >= background_budget.get(split, 0):
+                problems["background_over_budget"] += 1
+                continue
+            backgrounds_kept[split] += 1
 
         for line in lines:
             boxes_per_class[classes[int(line.split()[0])]] += 1
@@ -178,9 +215,11 @@ def build(cfg: Config, use_symlinks: bool) -> Optional[Path]:
             else:
                 shutil.copy2(image_path, destination)
 
-        # Ultralytics pairs an image with its label by identical stem.
+        # Ultralytics pairs an image with its label by identical stem. A truly
+        # empty file — not one holding a stray newline — is the correct encoding
+        # for a background image.
         (label_dir / f"{image_path.stem}.txt").write_text(
-            "\n".join(lines) + "\n", encoding="utf-8"
+            ("\n".join(lines) + "\n") if lines else "", encoding="utf-8"
         )
         counts[split] += 1
 

@@ -5,11 +5,11 @@
     "before": "/static/img/showcase/scratches_before.jpg",
     "after": "/static/img/showcase/scratches_after.jpg",
     "predicted": "scratches",
-    "confidence": 0.9439,
-    "regions": 3,
+    "confidence": 0.9954,
+    "regions": 4,
     "verdict": "FAIL",
     "severity": "critical",
-    "source": "scratches_10.jpg"
+    "source": "scratches_108.jpg"
   },
   {
     "defect": "patches",
@@ -17,11 +17,11 @@
     "before": "/static/img/showcase/patches_before.jpg",
     "after": "/static/img/showcase/patches_after.jpg",
     "predicted": "patches",
-    "confidence": 0.9457,
-    "regions": 4,
+    "confidence": 0.9948,
+    "regions": 3,
     "verdict": "FAIL",
     "severity": "critical",
-    "source": "patches_104.jpg"
+    "source": "patches_108.jpg"
   },
   {
     "defect": "inclusion",
@@ -29,11 +29,11 @@
     "before": "/static/img/showcase/inclusion_before.jpg",
     "after": "/static/img/showcase/inclusion_after.jpg",
     "predicted": "inclusion",
-    "confidence": 0.9806,
-    "regions": 5,
+    "confidence": 0.9245,
+    "regions": 1,
     "verdict": "FAIL",
-    "severity": "critical",
-    "source": "inclusion_10.jpg"
+    "severity": "major",
+    "source": "img_02_3402617100_00366.jpg"
   },
   {
     "defect": "pitted_surface",
@@ -41,11 +41,11 @@
     "before": "/static/img/showcase/pitted_surface_before.jpg",
     "after": "/static/img/showcase/pitted_surface_after.jpg",
     "predicted": "pitted_surface",
-    "confidence": 0.958,
-    "regions": 2,
+    "confidence": 0.9997,
+    "regions": 1,
     "verdict": "FAIL",
     "severity": "critical",
-    "source": "pitted_surface_1.jpg"
+    "source": "pitted_surface_100.jpg"
   },
   {
     "defect": "rolled-in_scale",
@@ -53,11 +53,11 @@
     "before": "/static/img/showcase/rolled-in_scale_before.jpg",
     "after": "/static/img/showcase/rolled-in_scale_after.jpg",
     "predicted": "rolled-in_scale",
-    "confidence": 0.9779,
+    "confidence": 0.9999,
     "regions": 1,
     "verdict": "FAIL",
-    "severity": "critical",
-    "source": "rolled-in_scale_100.jpg"
+    "severity": "major",
+    "source": "rolled-in_scale_102.jpg"
   },
   {
     "defect": "crazing",
@@ -65,10 +65,118 @@
     "before": "/static/img/showcase/crazing_before.jpg",
     "after": "/static/img/showcase/crazing_after.jpg",
     "predicted": "crazing",
-    "confidence": 0.9766,
+    "confidence": 0.9998,
+    "regions": 2,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "crazing_141.jpg"
+  },
+  {
+    "defect": "punching_hole",
+    "blurb": "Punching damage on formed sheet \u2014 crisp, high-scoring boxes",
+    "before": "/static/img/showcase/punching_hole_before.jpg",
+    "after": "/static/img/showcase/punching_hole_after.jpg",
+    "predicted": "punching_hole",
+    "confidence": 0.7376,
+    "regions": 2,
+    "verdict": "FAIL",
+    "severity": "major",
+    "source": "img_02_425501900_00017.jpg"
+  },
+  {
+    "defect": "weld_line",
+    "blurb": "Seam where two coils were joined; often paired with other faults",
+    "before": "/static/img/showcase/weld_line_before.jpg",
+    "after": "/static/img/showcase/weld_line_after.jpg",
+    "predicted": "weld_line",
+    "confidence": 0.9938,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "minor",
+    "source": "img_01_4402541100_00001.jpg"
+  },
+  {
+    "defect": "crescent_gap",
+    "blurb": "Crescent-shaped edge loss from the shear",
+    "before": "/static/img/showcase/crescent_gap_before.jpg",
+    "after": "/static/img/showcase/crescent_gap_after.jpg",
+    "predicted": "crescent_gap",
+    "confidence": 0.9871,
+    "regions": 2,
+    "verdict": "FAIL",
+    "severity": "major",
+    "source": "img_01_424799300_01133.jpg"
+  },
+  {
+    "defect": "water_spot",
+    "blurb": "Residual cooling water marks \u2014 faint, easily confused with oil",
+    "before": "/static/img/showcase/water_spot_before.jpg",
+    "after": "/static/img/showcase/water_spot_after.jpg",
+    "predicted": "water_spot",
+    "confidence": 0.9998,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "major",
+    "source": "img_01_425007600_00854.jpg"
+  },
+  {
+    "defect": "oil_spot",
+    "blurb": "Lubricant contamination left on the surface",
+    "before": "/static/img/showcase/oil_spot_before.jpg",
+    "after": "/static/img/showcase/oil_spot_after.jpg",
+    "predicted": "waist_folding",
+    "confidence": 0.2664,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "minor",
+    "source": "img_02_425637500_00003.jpg"
+  },
+  {
+    "defect": "silk_spot",
+    "blurb": "Fine streaked texture across the sheet",
+    "before": "/static/img/showcase/silk_spot_before.jpg",
+    "after": "/static/img/showcase/silk_spot_after.jpg",
+    "predicted": "silk_spot",
+    "confidence": 0.9938,
+    "regions": 2,
+    "verdict": "FAIL",
+    "severity": "critical",
+    "source": "img_01_3436814600_00259.jpg"
+  },
+  {
+    "defect": "rolled_pit",
+    "blurb": "Small indentations rolled into the sheet \u2014 the rarest class",
+    "before": "/static/img/showcase/rolled_pit_before.jpg",
+    "after": "/static/img/showcase/rolled_pit_after.jpg",
+    "predicted": "rolled_pit",
+    "confidence": 0.3607,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "major",
+    "source": "img_02_425392400_00020.jpg"
+  },
+  {
+    "defect": "crease",
+    "blurb": "Fold line from handling \u2014 few training examples, weakest detection",
+    "before": "/static/img/showcase/crease_before.jpg",
+    "after": "/static/img/showcase/crease_after.jpg",
+    "predicted": "crease",
+    "confidence": 0.9993,
+    "regions": 1,
+    "verdict": "FAIL",
+    "severity": "minor",
+    "source": "img_01_3436789500_00004.jpg"
+  },
+  {
+    "defect": "waist_folding",
+    "blurb": "Folding along the strip waist",
+    "before": "/static/img/showcase/waist_folding_before.jpg",
+    "after": "/static/img/showcase/waist_folding_after.jpg",
+    "predicted": "waist_folding",
+    "confidence": 0.9849,
     "regions": 1,
     "verdict": "FAIL",
     "severity": "critical",
-    "source": "crazing_134.jpg"
+    "source": "img_02_3402618000_00002.jpg"
   }
 ]

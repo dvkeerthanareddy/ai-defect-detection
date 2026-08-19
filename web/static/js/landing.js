@@ -14,9 +14,11 @@
   /* ---- reveal on scroll ------------------------------------------------- */
   const revealables = document.querySelectorAll(".reveal, .reveal--stagger");
 
+  const revealAll = () => revealables.forEach((el) => el.classList.add("is-visible"));
+
   if (reducedMotion || !("IntersectionObserver" in window)) {
     // Show everything at once rather than leaving it hidden.
-    revealables.forEach((el) => el.classList.add("is-visible"));
+    revealAll();
   } else {
     const observer = new IntersectionObserver(
       (entries) => {
@@ -29,6 +31,15 @@
       { threshold: 0.12, rootMargin: "0px 0px -60px 0px" }
     );
     revealables.forEach((el) => observer.observe(el));
+
+    // Failsafe. The reveal is decoration, but it gates opacity, so anything that
+    // stops the observer from delivering — a zero-sized viewport at load, a
+    // restored scroll position, a throttled background tab, a jump straight to an
+    // #anchor deep in the page — would leave real content permanently invisible.
+    // Hiding content behind a callback that might not fire is not acceptable for a
+    // page someone has to read, so after a short grace period everything still
+    // hidden is simply shown. If the observer did its job this is a no-op.
+    window.setTimeout(revealAll, 1800);
   }
 
   /* ---- animated counters ------------------------------------------------
@@ -133,4 +144,148 @@
       if (hint) hint.style.opacity = showing ? "" : "0";
     });
   });
+})();
+
+/* ---------------------------------------------------------------------------
+   Motion added after the first pass: scroll progress, cursor spotlight, tilt.
+   All three are pure enhancement — the page is complete without them, and each
+   is skipped outright when the visitor has asked for reduced motion.
+   --------------------------------------------------------------------------- */
+
+(function () {
+  "use strict";
+
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) return;
+
+  /* ---- scroll progress bar --------------------------------------------- */
+  const bar = document.querySelector(".scrollbar-progress");
+  if (bar) {
+    let queued = false;
+    const update = () => {
+      const scrollable =
+        document.documentElement.scrollHeight - window.innerHeight;
+      // A page shorter than the viewport has nothing to report.
+      const ratio = scrollable > 0 ? window.scrollY / scrollable : 0;
+      bar.style.setProperty("--progress", Math.min(1, Math.max(0, ratio)));
+      queued = false;
+    };
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (!queued) {
+          queued = true;
+          requestAnimationFrame(update);
+        }
+      },
+      { passive: true }
+    );
+    window.addEventListener("resize", update, { passive: true });
+    update();
+  }
+
+  /* ---- cursor spotlight ------------------------------------------------
+     One listener per card rather than one on the document: the handler only
+     runs while a pointer is actually over a card. */
+  document.querySelectorAll(".spotlight").forEach((card) => {
+    card.addEventListener(
+      "pointermove",
+      (event) => {
+        const box = card.getBoundingClientRect();
+        card.style.setProperty(
+          "--mx",
+          `${((event.clientX - box.left) / box.width) * 100}%`
+        );
+        card.style.setProperty(
+          "--my",
+          `${((event.clientY - box.top) / box.height) * 100}%`
+        );
+      },
+      { passive: true }
+    );
+  });
+
+  /* ---- tilt on hover ---------------------------------------------------
+     Deliberately shallow (max ~5deg). A steep tilt on a card showing a defect
+     image distorts the thing the visitor is trying to look at. */
+  const MAX_TILT = 5;
+  document.querySelectorAll(".tilt").forEach((card) => {
+    card.addEventListener(
+      "pointermove",
+      (event) => {
+        const box = card.getBoundingClientRect();
+        const px = (event.clientX - box.left) / box.width - 0.5;
+        const py = (event.clientY - box.top) / box.height - 0.5;
+        card.style.transform =
+          `perspective(700px) rotateY(${px * MAX_TILT * 2}deg) ` +
+          `rotateX(${-py * MAX_TILT * 2}deg) translateZ(0)`;
+      },
+      { passive: true }
+    );
+    const reset = () => {
+      card.style.transform = "";
+    };
+    card.addEventListener("pointerleave", reset);
+    card.addEventListener("blur", reset);
+  });
+
+  /* ---- FAQ: one panel open at a time ----------------------------------
+     aria-expanded is toggled rather than a class, so the CSS and the screen
+     reader read the same state and cannot disagree. Closing siblings keeps a
+     ten-question list scannable. */
+  const faqTriggers = Array.from(document.querySelectorAll(".faq__trigger"));
+  faqTriggers.forEach((trigger) => {
+    trigger.addEventListener("click", () => {
+      const wasOpen = trigger.getAttribute("aria-expanded") === "true";
+      faqTriggers.forEach((other) => other.setAttribute("aria-expanded", "false"));
+      trigger.setAttribute("aria-expanded", wasOpen ? "false" : "true");
+    });
+  });
+
+
+  /* ---- hero sensor field + measurement reticle -------------------------
+     Both are driven from one pointermove handler writing two custom properties,
+     so the browser does the compositing and no layout is read per frame. The
+     readout shows the real pointer position: on a page whose whole claim is
+     measurement, inventing plausible-looking coordinates would be a lie. */
+  const hero = document.querySelector(".hero");
+  const reticle = document.querySelector("[data-reticle]");
+  const readout = document.querySelector("[data-reticle-read]");
+
+  if (hero && reticle && !reducedMotion && window.matchMedia("(hover: hover)").matches) {
+    let frame = 0;
+    let pending = null;
+
+    hero.addEventListener("pointermove", (event) => {
+      // Cached from the event rather than measured in the rAF callback, so the
+      // handler never forces a synchronous layout while the user is moving.
+      const bounds = hero.getBoundingClientRect();
+      pending = {
+        x: event.clientX - bounds.left,
+        y: event.clientY - bounds.top,
+        w: bounds.width,
+        h: bounds.height,
+      };
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!pending) return;
+        const { x, y, w, h } = pending;
+        hero.style.setProperty("--mx", `${(x / w) * 100}%`);
+        hero.style.setProperty("--my", `${(y / h) * 100}%`);
+        if (readout) {
+          readout.textContent =
+            `${String(Math.round(x)).padStart(4, "0")}, ` +
+            `${String(Math.round(y)).padStart(4, "0")}`;
+        }
+      });
+    });
+
+    hero.addEventListener("pointerleave", () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      pending = null;
+    });
+  }
+
 })();

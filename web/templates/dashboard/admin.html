@@ -62,6 +62,23 @@
       </span>
       <span class="tile-stat__note">{{ models.device }}</span>
     </div>
+    <div class="tile-stat">
+      <span class="tile-stat__label">latency_p95_ms</span>
+      <span class="tile-stat__value">
+        {% if metrics.latency_p95 %}{{ metrics.latency_p95 | round | int }}{% else %}—{% endif %}
+      </span>
+      <span class="tile-stat__note">
+        p50 {{ metrics.latency_p50 | round | int if metrics.latency_p50 else '—' }} ·
+        max {{ metrics.latency_max | round | int if metrics.latency_max else '—' }}
+      </span>
+    </div>
+    <div class="tile-stat">
+      <span class="tile-stat__label">storage_used</span>
+      <span class="tile-stat__value">{{ metrics.upload_bytes | filesize }}</span>
+      <span class="tile-stat__note">
+        {{ metrics.upload_count }} image(s) · db {{ metrics.database_bytes | filesize }}
+      </span>
+    </div>
     {% if metrics.locked %}
     <div class="tile-stat tile-stat--bad">
       <span class="tile-stat__label">accounts_locked</span>
@@ -83,7 +100,9 @@
       {% if activity %}
         {% for entry in activity %}
         <div class="logline">
-          <span class="logline__when">{{ entry.timestamp | datetime('%H:%M:%S') }}</span>
+          {# Date included, not just the time: the log is ordered newest-first, and
+             bare times from different days read as out of order. #}
+          <span class="logline__when">{{ entry.timestamp | datetime('%d %b %H:%M') }}</span>
           <span class="logline__who">
             {{ entry.user.username if entry.user else (entry.username or 'anon') }}
           </span>
@@ -162,6 +181,134 @@
              style="margin-top:.75rem">System detail</a>
         </div>
       </div>
+
+      <!-- Percentiles, not a mean. Inference time is right-skewed — a few large
+           plates pull the average up — so a mean makes the system look slower than
+           it is for most work and hides the tail an operator actually waits on. -->
+      {% if metrics.latency_samples %}
+      <div class="panel">
+        <div class="panel__head">
+          <h3>Inference latency</h3>
+          <div class="spacer"></div>
+          <span class="muted small">{{ metrics.latency_samples }} samples</span>
+        </div>
+        <div class="panel__body">
+          {# Scaled to p95, not to max. The slowest single inference is normally the
+             first one after a restart, which includes loading the weights — scaling
+             the axis to that outlier squashes p50 and p95 into invisible slivers,
+             which are the two numbers that describe the actual service. The max bar
+             is allowed to clip and is labelled instead. #}
+          {% set scale = metrics.latency_p95 or metrics.latency_max or 1 %}
+          <div class="health">
+            {% for label, value in [
+                ('p50 (typical)', metrics.latency_p50),
+                ('p95 (slow tail)', metrics.latency_p95),
+                ('max', metrics.latency_max),
+              ] %}
+            <div class="health__row">
+              <span class="health__label">{{ label }}</span>
+              <span class="health__track">
+                <span class="health__fill"
+                      style="width: {{ [(value / scale * 100), 100] | min | round(1) if value else 0 }}%"></span>
+              </span>
+              <span class="health__value mono">
+                {{ value | round | int if value else '—' }} ms
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+          {% if metrics.latency_max and metrics.latency_p95
+                and metrics.latency_max > metrics.latency_p95 * 3 %}
+            <p class="muted small" style="margin:.6rem 0 0">
+              The maximum is well above p95 — normally the first inference after a
+              restart, which pays for loading the model weights. Bars are scaled to
+              p95 so the typical case stays readable.
+            </p>
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- The shape distinguishes the two cases: a brute-force attempt clusters in
+           one hour, a forgotten password spreads across the day. -->
+      <div class="panel">
+        <div class="panel__head">
+          <h3>Failed sign-ins · 24 h</h3>
+          <div class="spacer"></div>
+          <span class="badge {% if metrics.failed_logins %}badge--warn{% else %}badge--neutral{% endif %}">
+            {{ metrics.failed_logins }} total
+          </span>
+        </div>
+        <div class="panel__body">
+          {% set peak = (login_failures | map(attribute='count') | max) or 0 %}
+          {% if peak %}
+          <div class="hours" style="height:64px">
+            {% for slot in login_failures %}
+            <div class="hours__col" title="{{ slot.label }} — {{ slot.count }} failed">
+              <span class="hours__stack">
+                <span class="hours__bar hours__bar--fail"
+                      style="height: {{ (slot.count / peak * 100) | round(1) }}%"></span>
+              </span>
+            </div>
+            {% endfor %}
+          </div>
+          <p class="muted small" style="margin:.5rem 0 0">
+            Peak {{ peak }} in a single hour.
+            {% if peak >= 5 %}
+              A cluster this tight is worth treating as an attempt rather than a
+              forgotten password.
+            {% endif %}
+          </p>
+          {% else %}
+            <p class="muted small" style="margin:0">
+              No failed sign-ins in the last 24 hours.
+            </p>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if action_mix %}
+      <div class="panel">
+        <div class="panel__head"><h3>Audit actions · 7 d</h3></div>
+        <div class="panel__body">
+          {% set action_peak = action_mix[0].count %}
+          <div class="health">
+            {% for row in action_mix %}
+            <div class="health__row">
+              <span class="health__label mono" style="font-size:.78rem">{{ row.action }}</span>
+              <span class="health__track">
+                <span class="health__fill"
+                      style="width: {{ (row.count / action_peak * 100) | round(1) }}%"></span>
+              </span>
+              <span class="health__value">{{ row.count }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if per_user %}
+      <!-- Who is actually using the system, as opposed to who merely has an
+           account — the gap between the two is what an audit asks about. -->
+      <div class="panel">
+        <div class="panel__head"><h3>Inspection volume by user</h3></div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>User</th><th>Role</th><th class="right">Inspections</th></tr></thead>
+            <tbody>
+              {% for row in per_user %}
+              <tr>
+                <td>{{ row.name }}<div class="muted small mono">{{ row.username }}</div></td>
+                <td><span class="role-pill role-pill--{{ row.role }}">{{ row.role }}</span></td>
+                <td class="right"><strong>{{ row.count }}</strong></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
 
       {% if signins %}
       <div class="panel">

@@ -25,7 +25,10 @@
         <img loading="lazy" alt=""
              src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}">
         <span>
-          <span class="qrow__name">{{ item.predicted_class or 'unclassified' }}</span>
+          <span class="qrow__name">
+            {%- set names = item.present_defects.keys() | list -%}
+            {{ names | map('defect_label') | join(' + ') if names else 'unclassified' }}
+          </span>
           <span class="qrow__meta">
             {{ item.created_by.username }} · {{ item.created_at | time_ago }}
           </span>
@@ -93,9 +96,9 @@
         </span>
       </div>
       <div class="wb-kpi">
-        <span class="wb-kpi__label">Total inspected</span>
-        <span class="wb-kpi__value" data-live="total">{{ metrics.total }}</span>
-        <span class="wb-kpi__note">all time</span>
+        <span class="wb-kpi__label">Decided automatically</span>
+        <span class="wb-kpi__value">{{ metrics.automation_rate | percent }}</span>
+        <span class="wb-kpi__note">high-confidence band · 7 d</span>
       </div>
     </div>
 
@@ -106,6 +109,208 @@
         Worth retraining on recent plant images.
       </div>
     {% endif %}
+
+    {# The panel this whole product is for. A plant typically discovers a process
+       fault after scrapping a week of product; each defect is compared against its
+       own recent baseline, so a rise is visible while it is still happening and
+       already carries the team that owns the machine. #}
+    {% if alarms %}
+    <div class="alarms">
+      <div class="alarms__head">
+        <span class="alarms__pulse" aria-hidden="true"></span>
+        <strong>{{ alarms | length }} defect type(s) rising against their own baseline</strong>
+        <span class="muted small">last 7 days vs the previous 21</span>
+      </div>
+      {% for alarm in alarms %}
+      <div class="alarm">
+        <div class="alarm__bar">
+          <span class="alarm__name">{{ alarm.defect | defect_label }}</span>
+          <span class="alarm__rate">
+            {% if alarm.new %}
+              <span class="badge badge--warn">newly appearing</span>
+            {% else %}
+              <span class="badge badge--fail">&times;{{ '%.1f' | format(alarm.factor) }}</span>
+            {% endif %}
+            {{ alarm.recent_rate | percent }} of surfaces
+            <span class="muted">(was {{ alarm.baseline_rate | percent }})</span>
+          </span>
+        </div>
+        <p class="alarm__action">
+          <strong>{{ alarm.owner }}</strong> — {{ alarm.action }}
+        </p>
+      </div>
+      {% endfor %}
+      <p class="muted small" style="margin:.6rem 0 0">
+        Each defect is measured against its own history, not a fixed threshold: a 2%
+        weld-line rate is routine and a 2% crack rate is an emergency. Rates built on
+        fewer than three surfaces are ignored so one bad plate cannot raise an alarm.
+      </p>
+    </div>
+    {% endif %}
+
+    {# Reject rate treats a water mark that can still be sold and a crack that goes
+       back to melt as the same event. They differ by orders of magnitude in cost. #}
+    {% set disp_total = dispositions.values() | map(attribute='count') | sum %}
+    {% if disp_total %}
+    <div class="card" style="margin-bottom:1rem">
+      <div class="page__head" style="margin-bottom:.6rem">
+        <h3 style="margin:0">What happens to the material</h3>
+        <div class="spacer"></div>
+        <span class="muted small">{{ disp_total }} surfaces · 7 d</span>
+      </div>
+      <div class="disp-bar">
+        {% for key in ['release', 'downgrade', 'rework', 'scrap', 'hold'] %}
+          {% set row = dispositions[key] %}
+          {% if row.count %}
+          <span class="disp-bar__seg disp-bar__seg--{{ key }}"
+                style="width: {{ (row.count / disp_total * 100) | round(2) }}%"
+                title="{{ row.label }} — {{ row.count }}"></span>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <div class="disp-key">
+        {% for key in ['release', 'downgrade', 'rework', 'scrap', 'hold'] %}
+          {% set row = dispositions[key] %}
+          {% if row.count %}
+          <span class="disp-key__item">
+            <span class="disp-key__dot disp-bar__seg--{{ key }}"></span>
+            {{ row.label }} <strong>{{ row.count }}</strong>
+            <span class="muted">{{ (row.count / disp_total) | percent(0) }}</span>
+          </span>
+          {% endif %}
+        {% endfor %}
+      </div>
+      <p class="muted small" style="margin:.7rem 0 0">
+        Scrap is material returned to melt; downgrade is still sold, at a lower
+        surface grade. Reading them as one "reject" number hides most of the cost.
+      </p>
+    </div>
+    {% endif %}
+
+    <!-- Overturns split by direction. A single "agreement" percentage averages two
+         failures with completely different costs: a good plate nearly scrapped, and
+         a bad plate nearly shipped. The second is the one that reaches a customer. -->
+    <div class="grid grid--2" style="margin-bottom:1rem">
+      <div class="split-stat {% if metrics.escapes %}split-stat--danger{% endif %}">
+        <span class="split-stat__value">{{ metrics.escapes }}</span>
+        <span class="split-stat__label">Escapes caught by review</span>
+        <span class="split-stat__note">
+          Model said PASS or REVIEW, a reviewer said FAIL. Each one is a defective
+          surface that automation alone would have released.
+        </span>
+      </div>
+      <div class="split-stat {% if metrics.false_rejects %}split-stat--warn{% endif %}">
+        <span class="split-stat__value">{{ metrics.false_rejects }}</span>
+        <span class="split-stat__label">False rejects overturned</span>
+        <span class="split-stat__note">
+          Model said FAIL, a reviewer passed it. Cheaper than an escape, but this is
+          the number that shows up as unnecessary scrap and rework.
+        </span>
+      </div>
+    </div>
+
+    <!-- Fourteen days, drawn from the daily series. Reject rate matters more than
+         volume here: a rising rate on flat volume is a process problem, and the same
+         rate on rising volume is just a busier week. -->
+    {% set trend_peak = (trend | map(attribute='total') | max) or 0 %}
+    <div class="card" style="margin-bottom:1rem">
+      <div class="page__head" style="margin-bottom:.5rem">
+        <h3 style="margin:0">14-day trend</h3>
+        <div class="spacer"></div>
+        <span class="muted small">
+          <span class="key key--total"></span> inspected
+          <span class="key key--fail"></span> rejected
+        </span>
+      </div>
+      {% if trend_peak %}
+      <div class="trend14">
+        {% for day in trend %}
+        <div class="trend14__col"
+             title="{{ day.label }} — {{ day.total }} inspected, {{ day.fails }} rejected ({{ day.fail_rate | percent }})">
+          <span class="trend14__stack">
+            <span class="trend14__bar trend14__bar--total"
+                  style="height: {{ (day.total / trend_peak * 100) | round(1) }}%"></span>
+            <span class="trend14__bar trend14__bar--fail"
+                  style="height: {{ (day.fails / trend_peak * 100) | round(1) }}%"></span>
+          </span>
+          <span class="trend14__tick">{{ day.short[:1] }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+        <p class="muted small" style="margin:.4rem 0 0">
+          No inspections in the last 14 days.
+        </p>
+      {% endif %}
+    </div>
+
+    <!-- Queue length cannot show that something has been waiting two days, and that
+         is the thing that actually holds up material. -->
+    <div class="grid grid--2" style="margin-bottom:1rem">
+      <div class="card">
+        <div class="page__head" style="margin-bottom:.5rem">
+          <h3 style="margin:0">How long the queue has waited</h3>
+          <div class="spacer"></div>
+          {% if metrics.oldest_hours %}
+            <span class="badge {% if metrics.oldest_hours > 24 %}badge--fail{% else %}badge--neutral{% endif %}">
+              oldest {{ metrics.oldest_hours | round | int }} h
+            </span>
+          {% endif %}
+        </div>
+        {% if metrics.pending %}
+        <div class="bars" style="margin-top:.5rem">
+          {% for label, count in queue_ages.items() %}
+          <div class="bar__row">
+            <span class="bar__label">{{ label }}</span>
+            <span class="bar__track">
+              <span class="bar__fill {% if label == 'over 24h' and count %}bar__fill--fail{% endif %}"
+                    style="width: {{ (count / metrics.pending * 100) | round(1) }}%"></span>
+            </span>
+            <span class="bar__value">{{ count }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        {% if queue_ages['over 24h'] %}
+          <p class="muted small" style="margin:.7rem 0 0">
+            {{ queue_ages['over 24h'] }} surface(s) have waited over a day. Material
+            held that long is usually blocking a despatch.
+          </p>
+        {% endif %}
+        {% else %}
+          <p class="muted small">Queue is clear.</p>
+        {% endif %}
+      </div>
+
+      <div class="card">
+        <h3>Confidence bands</h3>
+        {% set band_total = bands.high + bands.medium + bands.low + bands.unknown %}
+        {% if band_total %}
+        <div class="bars" style="margin-top:.5rem">
+          {% for label, count, cls in [
+              ('High — automatic', bands.high, 'pass'),
+              ('Medium — review', bands.medium, 'review'),
+              ('Low — review', bands.low, 'fail'),
+            ] %}
+          <div class="bar__row">
+            <span class="bar__label">{{ label }}</span>
+            <span class="bar__track">
+              <span class="bar__fill bar__fill--{{ cls }}"
+                    style="width: {{ (count / band_total * 100) | round(1) }}%"></span>
+            </span>
+            <span class="bar__value">{{ count }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        <p class="muted small" style="margin:.7rem 0 0">
+          Everything outside the high band is work the system handed back to a
+          person. Raising the automatic threshold shrinks that at the cost of more
+          escapes, so it is a deliberate trade rather than a tuning knob.
+        </p>
+        {% else %}
+          <p class="muted small">No inspections this week.</p>
+        {% endif %}
+      </div>
+    </div>
 
     <div class="grid grid--2">
       <div class="card">
@@ -136,7 +341,7 @@
         <div class="bars" style="margin-top:.75rem">
           {% for name, count in distribution.items() %}
           <div class="bar__row">
-            <span class="bar__label" title="{{ name }}">{{ name }}</span>
+            <span class="bar__label" title="{{ name }}">{{ name | defect_label }}</span>
             <span class="bar__track">
               <span class="bar__fill" style="width: {{ (count / top * 100) | round(1) }}%"></span>
             </span>
@@ -144,11 +349,47 @@
           </div>
           {% endfor %}
         </div>
+        <p class="muted small" style="margin:.7rem 0 0">
+          Counted per defect type, so a surface carrying two appears under both.
+          {% if multi.multi %}
+            {{ multi.multi }} of {{ multi.surfaces }}
+            ({{ multi.share | percent }}) carried more than one type.
+          {% endif %}
+        </p>
         {% else %}
           <p class="muted small">Nothing classified this week.</p>
         {% endif %}
       </div>
     </div>
+
+    {% if pairs %}
+    <!-- Which defects keep turning up together. A pair that recurs is usually one
+         upstream cause showing two symptoms, which is where a process fix pays off
+         instead of scrapping the same plate twice. -->
+    <div class="card card--flush" style="margin-top:1rem">
+      <div class="card__head">
+        <h3>Defect types found together</h3>
+        <span class="badge badge--neutral">7 d</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Pair</th><th class="right">Surfaces</th></tr></thead>
+          <tbody>
+            {% for pair, count in pairs %}
+            <tr>
+              <td>{{ pair.split(' + ') | map('defect_label') | join('  +  ') }}</td>
+              <td class="right"><strong>{{ count }}</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin:.75rem 1rem 1rem">
+        Recurring pairs are worth tracing to a single cause before treating each
+        defect on its own.
+      </p>
+    </div>
+    {% endif %}
 
     {% if operators %}
     <div class="card card--flush" style="margin-top:1rem">

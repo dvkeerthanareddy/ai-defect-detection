@@ -134,6 +134,45 @@ DEFECT_CATALOGUE = [
         "description": "Fine silk-like streaking from uneven rolling or lubrication.",
         "impact": "Cosmetic rejection on any visible-surface application.",
     },
+    # --- sintered magnetic tile (MT-Defect) ----------------------------------
+    # A different product entirely, and that is the point: the same pipeline runs
+    # on pressed ferrite components with their own optics, lighting and failure
+    # physics, which is the honest test of whether this generalises beyond steel.
+    {
+        "name": "Blowhole",
+        "slug": "blowhole",
+        "group": "Sintered component",
+        "description": "Gas porosity from air trapped in the powder during pressing.",
+        "impact": "The tile fractures under clamping load during assembly.",
+    },
+    {
+        "name": "Break",
+        "slug": "break",
+        "group": "Sintered component",
+        "description": "Fracture from mechanical overload in pressing, demoulding or handling.",
+        "impact": "Scrap — the part cannot carry any load.",
+    },
+    {
+        "name": "Crack",
+        "slug": "crack",
+        "group": "Sintered component",
+        "description": "Stress cracking from too fast a heating or cooling ramp in the kiln.",
+        "impact": "Propagates in service; a latent field failure if it ships.",
+    },
+    {
+        "name": "Fray",
+        "slug": "fray",
+        "group": "Sintered component",
+        "description": "Edge chipping from a worn grinding wheel or excessive infeed.",
+        "impact": "Out-of-tolerance edges and loose particles in the assembly.",
+    },
+    {
+        "name": "Uneven grind",
+        "slug": "uneven_grind",
+        "group": "Sintered component",
+        "description": "Non-uniform material removal from wheel wear or fixture play.",
+        "impact": "Thickness variation outside tolerance; poor magnetic seating.",
+    },
 ]
 
 CAPABILITIES = [
@@ -186,6 +225,133 @@ CAPABILITIES = [
             "Original image, model output, confidence, reviewer identity and "
             "timestamp are retained for every inspection."
         ),
+    },
+]
+
+
+# Answers a visiting quality manager would actually ask, including the ones with
+# uncomfortable answers — a FAQ that only sells is worthless.
+FAQS = [
+    {
+        "q": "Does it tell me what caused the defect?",
+        "a": "Every finding carries the upstream process step that typically "
+             "produces it and the team that owns that step — a punching hole "
+             "routes to press tooling, an oil spot to mill lubrication. A defect "
+             "name on its own does not tell a plant which machine to look at. "
+             "These are the standard causes for each class and are offered as a "
+             "starting hypothesis, not a diagnosis: the same mark can have more "
+             "than one cause, and only your line knows its own history.",
+    },
+    {
+        "q": "Does it say what to do with the material?",
+        "a": "Yes — a verdict is not a decision. FAIL spans a water mark that can "
+             "still be sold at a lower surface grade and a crack network that has "
+             "to go back to melt, and those differ by orders of magnitude in cost. "
+             "Each inspection resolves to release, downgrade, rework, scrap or "
+             "hold, derived from the defect type, its severity and how much of the "
+             "surface it covers. Anything the models cannot settle confidently is "
+             "held for a person rather than disposed of automatically.",
+    },
+    {
+        "q": "Will it warn me before a process fault costs a week of product?",
+        "a": "That is what the rising-rate panel on the QA dashboard is for. Each "
+             "defect type is compared against its own recent baseline rather than "
+             "a fixed threshold, because the meaningful rates differ by an order "
+             "of magnitude across classes — a 2% weld-line rate is routine and a "
+             "2% crack rate is an emergency. A type climbing against its own "
+             "history is surfaced with the owning team and the first thing to "
+             "check.",
+    },
+    {
+        "q": "What defects can it detect?",
+        "a": "Twenty categories across four process stages: rolled strip surface "
+             "faults (crazing, inclusion, patches, pitted surface, rolled-in "
+             "scale, scratches), sheet forming damage (punching holes, weld "
+             "lines, crescent gaps, creases, waist folding, rolled pits), surface "
+             "contamination (water, oil and silk spots) and sintered-component "
+             "faults (blowholes, breaks, cracks, fraying, uneven grinding). A "
+             "twenty-first class marks a surface as verified defect-free. One "
+             "image can carry several at once — about 15% of real surfaces do — "
+             "and every type found is reported, not just the strongest.",
+    },
+    {
+        "q": "Can it find more than one defect on the same plate?",
+        "a": "Yes. About 15% of real surfaces carry more than one defect type, so "
+             "the classifier uses independent per-class outputs rather than "
+             "picking a single winner, and the detector boxes every region it "
+             "finds. Each inspection lists every defect type present, with "
+             "whether the evidence came from a drawn box, the classifier, or both.",
+    },
+    {
+        "q": "Can it tell me a plate is good?",
+        "a": "Partly, and the boundary matters. The training set now includes 952 "
+             "verified defect-free magnetic tiles, so for that product line the "
+             "classifier positively recognises a clean surface rather than merely "
+             "failing to find a defect. Steel is different: every steel image in "
+             "the corpus contains a defect, so a clean strip still reaches PASS "
+             "only by the older route — the detector finds no region and no "
+             "confident classification contradicts it. Feed in clean images from "
+             "your own line and steel gets the same treatment. If the classifier "
+             "ever calls a surface both clean and defective, that contradiction is "
+             "sent to a human rather than resolved by taking the larger score.",
+    },
+    {
+        "q": "How accurate is it?",
+        "a": "91.1% accuracy and 0.868 macro-F1 across all fifteen classes on a "
+             "held-out split. On the original six rolled-strip classes it is "
+             "97.7% — adding nine new categories did not cost accuracy on the "
+             "ones that already worked. Thin classes are weaker: rolled pit has "
+             "only 31 training images, and its score should be read as "
+             "provisional.",
+    },
+    {
+        "q": "What happens when the model is unsure?",
+        "a": "It refuses to guess. Confidence is placed in one of three bands, "
+             "and only the top band is acted on automatically. Anything less "
+             "certain is routed to a quality engineer with the image and boxes "
+             "already assembled. Low confidence means 'unknown', never "
+             "'defective' — so uncertainty never causes an automatic rejection.",
+    },
+    {
+        "q": "Which image formats can I upload?",
+        "a": "Any common image format: JPG, PNG, BMP, TIFF, WEBP, GIF, HEIC and "
+             "more, up to 25 MB each and 100 per batch. Acceptance is decided by "
+             "decoding the file rather than trusting its extension, so an "
+             "unusually-named image still works and a mislabelled non-image is "
+             "still refused.",
+    },
+    {
+        "q": "Will it work on my production line?",
+        "a": "Not without recalibration. The models are trained on two public "
+             "industrial datasets, and different lighting, cameras or steel "
+             "grades shift the picture enough to matter. Benchmark accuracy is "
+             "not evidence of transfer. A deployment starts by collecting "
+             "labelled images — including defect-free ones — from the actual line.",
+    },
+    {
+        "q": "Who can see and change what?",
+        "a": "Three roles. Operators run inspections and see only their own. QA "
+             "Managers see everything and are the only role that can confirm or "
+             "overturn a verdict. Administrators manage accounts and read the "
+             "audit log. Permissions are enforced on the server, not by hiding "
+             "buttons.",
+    },
+    {
+        "q": "Is there an audit trail?",
+        "a": "Yes, and it is append-only. Every inspection keeps the image, the "
+             "model's verdict, the confidence, the reason it was reached, and — "
+             "if reviewed — the human decision beside the model's rather than "
+             "replacing it. Sign-ins, failed sign-ins, reviews and account "
+             "changes are all recorded.",
+    },
+    {
+        "q": "How do you know the accuracy figures are real?",
+        "a": "Because the first model scored a perfect 100% and we did not "
+             "believe it. An audit found duplicated surfaces scattered across "
+             "training and test; the split was rebuilt so near-duplicates stay "
+             "together, and the honest figure emerged. That audit now runs on "
+             "every commit — the combined dataset contains over 15,000 "
+             "near-duplicate pairs, and none of them crosses a split.",
     },
 ]
 
@@ -284,6 +450,7 @@ def home(
             "user": user,
             "capabilities": CAPABILITIES,
             "defect_groups": grouped_defects,
+            "faqs": FAQS,
             "defects": DEFECT_CATALOGUE,
             "showcase": showcase,
             "stats": {

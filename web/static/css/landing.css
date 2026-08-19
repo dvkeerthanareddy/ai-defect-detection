@@ -483,3 +483,291 @@ html.no-js .reveal--stagger > * {
   opacity: 1 !important;
   transform: none !important;
 }
+
+/* ==========================================================================
+   Additional motion. Patterns borrowed conceptually from motion-primitives /
+   originkit, but those are React + Framer Motion libraries; this site is
+   server-rendered and must work with no external dependency, so each effect is
+   reimplemented in plain CSS with a small progressive-enhancement hook.
+   ========================================================================== */
+
+/* ---------- scroll progress ---------------------------------------------- */
+
+.scrollbar-progress {
+  position: fixed; top: 0; left: 0; height: 3px;
+  width: 100%; transform-origin: 0 50%;
+  transform: scaleX(var(--progress, 0));
+  background: linear-gradient(90deg, var(--accent), #fbbf24);
+  z-index: 100;
+  /* No transition: it tracks a scroll position, and easing would lag the thumb. */
+}
+
+/* ---------- text shimmer ------------------------------------------------- */
+
+/* A highlight travelling across the letters. Uses background-clip on the text
+   itself, so there is no overlay element to mis-position. */
+.shimmer {
+  background: linear-gradient(
+    100deg,
+    var(--accent) 20%, #fff5e1 45%, var(--accent) 70%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-sweep 5s linear infinite;
+}
+@keyframes shimmer-sweep {
+  from { background-position: 120% 0; }
+  to   { background-position: -120% 0; }
+}
+
+/* ---------- spotlight follow -------------------------------------------- */
+
+/* A soft highlight tracking the cursor across a card. JS writes --mx/--my as
+   percentages; with no JS the layer simply never becomes visible. */
+.spotlight { position: relative; isolation: isolate; }
+.spotlight::before {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(245, 158, 11, .13), transparent 65%
+  );
+  opacity: 0;
+  transition: opacity .25s ease;
+  pointer-events: none;
+  z-index: -1;
+}
+.spotlight:hover::before { opacity: 1; }
+
+/* ---------- tilt --------------------------------------------------------- */
+
+.tilt {
+  transition: transform .18s cubic-bezier(.22, .61, .36, 1);
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* ---------- border trail ------------------------------------------------- */
+
+/* A light travelling around the edge of the primary call to action. Drawn with a
+   rotating conic gradient masked to a 1px ring, so it costs no extra element. */
+.border-trail { position: relative; }
+.border-trail::after {
+  content: "";
+  position: absolute; inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--angle, 0deg),
+    transparent 0turn, transparent .72turn,
+    #fff5e1 .86turn, transparent 1turn
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: trail-spin 3.5s linear infinite;
+  pointer-events: none;
+}
+@property --angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes trail-spin {
+  to { --angle: 360deg; }
+}
+
+/* ---------- FAQ ---------------------------------------------------------- */
+
+/* Button + region rather than <details>/<summary>: a details element cannot
+   animate its own height, and the open state has to be scripted anyway to keep
+   one panel open at a time. `aria-expanded` on the button is the single source of
+   truth — the CSS reads it directly, so the visual state cannot drift from what a
+   screen reader announces. */
+.faq { max-width: 820px; margin: 0 auto; }
+/* The section head has to share the FAQ's column, or the heading sits flush left
+   against a centred list and the two read as unrelated blocks. */
+#faq .section__head { max-width: 820px; margin-left: auto; margin-right: auto; }
+.faq__item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  margin-bottom: .6rem;
+  overflow: hidden;
+  transition: border-color .18s ease;
+}
+.faq__item:has(.faq__trigger[aria-expanded="true"]) { border-color: var(--accent); }
+
+.faq__q { margin: 0; font-size: inherit; }
+.faq__trigger {
+  display: flex; align-items: center; gap: .75rem;
+  width: 100%;
+  padding: .95rem 1.1rem;
+  border: 0; background: none;
+  font: inherit; font-weight: 600; font-size: .98rem;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.faq__trigger:hover { background: var(--steel-50); }
+.faq__trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.faq__mark {
+  margin-left: auto;
+  flex: none;
+  position: relative;
+  width: 14px; height: 14px;
+  color: var(--accent);
+}
+/* Drawn from two bars so it can rotate into a minus rather than swapping glyphs,
+   which would jump the baseline mid-transition. */
+.faq__mark::before,
+.faq__mark::after {
+  content: "";
+  position: absolute; inset: 50% 0 auto 0;
+  height: 2px; margin-top: -1px;
+  background: currentColor;
+  border-radius: 1px;
+  transition: transform .24s cubic-bezier(.22,.61,.36,1);
+}
+.faq__mark::after { transform: rotate(90deg); }
+.faq__trigger[aria-expanded="true"] .faq__mark::after { transform: rotate(0deg); }
+
+/* Height animation via a 0fr -> 1fr grid row: the only way to transition to
+   content height without measuring it in JS. Browsers without support show the
+   panel immediately, which is the correct fallback. */
+.faq__panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows .28s ease;
+}
+.faq__item:has(.faq__trigger[aria-expanded="true"]) .faq__panel {
+  grid-template-rows: 1fr;
+}
+.faq__answer { overflow: hidden; }
+.faq__answer p {
+  margin: 0; padding: 0 1.1rem 1rem;
+  font-size: .92rem; color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background: none; -webkit-background-clip: initial; background-clip: initial;
+    color: var(--accent);          /* keep the text readable without the sweep */
+  }
+  .border-trail::after { animation: none; opacity: 0; }
+  .spotlight::before { transition: none; }
+  .tilt { transition: none; }
+  .faq__panel { transition: none; }
+  .faq__mark::before, .faq__mark::after { transition: none; }
+  .scrollbar-progress { display: none; }
+}
+
+/* ==========================================================================
+   Sensor dot-field and measurement reticle
+   Rebuilt from OriginKit's interactive-grid and axis-cursor. Neither library is
+   usable directly — both are React + Framer Motion, and this platform ships no
+   external dependencies because it has to run on an air-gapped plant network —
+   so the ideas are reimplemented here in CSS and a few lines of vanilla JS.
+   ========================================================================== */
+
+.dotfield {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  /* The field itself is a repeating radial gradient rather than hundreds of DOM
+     nodes: a 40px grid over a full-width hero is ~600 elements, and animating
+     that many on pointermove drops frames on the panel PCs these plants use. */
+  background-image: radial-gradient(
+    circle at center,
+    var(--dot-color, rgba(148, 152, 160, .40)) 1px,
+    transparent 1px
+  );
+  background-size: 26px 26px;
+  /* Proximity comes from a mask, not from per-dot maths. The mask follows the
+     pointer via --mx/--my, so only the dots near the cursor are painted and the
+     whole effect costs two custom-property writes per frame. */
+  -webkit-mask-image: radial-gradient(
+    circle 170px at var(--mx, 50%) var(--my, 40%),
+    #000 0%, rgba(0, 0, 0, .35) 55%, transparent 78%
+  );
+  mask-image: radial-gradient(
+    circle 170px at var(--mx, 50%) var(--my, 40%),
+    #000 0%, rgba(0, 0, 0, .35) 55%, transparent 78%
+  );
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+.hero:hover .dotfield { opacity: 1; }
+
+/* Measurement reticle: crosshair plus a readout, so the hero reads as an
+   instrument rather than a marketing page. The coordinates are real pointer
+   position — inventing plausible-looking numbers would be a lie on a page whose
+   entire claim is measurement. */
+.reticle {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .3s ease;
+}
+.hero:hover .reticle { opacity: 1; }
+
+.reticle__x,
+.reticle__y {
+  position: absolute;
+  background: var(--accent);
+  opacity: .30;
+}
+.reticle__x { left: 0; right: 0; height: 1px; top: var(--my, 50%); }
+.reticle__y { top: 0; bottom: 0; width: 1px;  left: var(--mx, 50%); }
+
+.reticle__box {
+  position: absolute;
+  width: 46px; height: 46px;
+  margin: -23px 0 0 -23px;
+  top: var(--my, 50%);
+  left: var(--mx, 50%);
+  border: 1px solid var(--accent);
+  opacity: .55;
+  border-radius: 2px;
+  /* Corner ticks only — a full square reads as a selection box, four corners read
+     as a measurement frame, which is the association we want. */
+  clip-path: polygon(
+    0 0, 34% 0, 34% 2px, 2px 2px, 2px 34%, 0 34%,
+    0 66%, 2px 66%, 2px calc(100% - 2px), 34% calc(100% - 2px), 34% 100%, 0 100%,
+    100% 100%, 66% 100%, 66% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px),
+    calc(100% - 2px) 66%, 100% 66%,
+    100% 34%, calc(100% - 2px) 34%, calc(100% - 2px) 2px, 66% 2px, 66% 0, 100% 0
+  );
+}
+
+.reticle__read {
+  position: absolute;
+  top: var(--my, 50%);
+  left: var(--mx, 50%);
+  margin: 30px 0 0 30px;
+  font-family: var(--mono);
+  font-size: .68rem;
+  letter-spacing: .04em;
+  color: var(--accent);
+  opacity: .8;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dotfield, .reticle { display: none; }
+}
+
+/* Coarse pointers have no hover and no cursor to track, so the whole thing is
+   dead weight on a tablet on the shop floor. */
+@media (hover: none), (pointer: coarse) {
+  .dotfield, .reticle { display: none; }
+}

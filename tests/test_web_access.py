@@ -37,6 +37,8 @@ os.environ["APP_ENV"] = "development"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+import json  # noqa: E402
+
 from web.database import SessionLocal, init_database  # noqa: E402
 from web.main import app  # noqa: E402
 from web.models import Inspection, Role, User, Verdict  # noqa: E402
@@ -408,3 +410,181 @@ def _run_standalone() -> int:
 
 if __name__ == "__main__":
     sys.exit(_run_standalone())
+
+# ---------------------------------------------------------------------------
+# Dashboard analytics
+# ---------------------------------------------------------------------------
+
+
+def test_every_role_dashboard_renders_with_populated_analytics():
+    """Render all three dashboards against data that fills every analytics branch.
+
+    The role matrix above already fetches ``/dashboard``, but on an almost-empty
+    database — so every ``{% if trend %}`` / ``{% if pairs %}`` block takes its empty
+    path and a template referencing a context key the router stopped providing would
+    still return 200. This seeds the conditions those panels need (multi-defect rows,
+    a spread of confidence bands, reviews overturned in *both* directions, an item
+    older than a day) so the populated branches are the ones under test.
+    """
+    from datetime import timedelta
+
+    from web.models import utcnow
+
+    now = utcnow()
+    with SessionLocal() as session:
+        operator = session.query(User).filter_by(username="op1").first()
+        reviewer = session.query(User).filter_by(username="qa").first()
+
+        seeded = []
+        rows = [
+            # (age hours, verdict, band, defect types, review verdict)
+            (2, Verdict.FAIL, "high", ["inclusion", "scratches"], None),
+            (5, Verdict.FAIL, "high", ["patches"], Verdict.PASS),      # false reject
+            (30, Verdict.REVIEW, "medium", ["crazing"], Verdict.FAIL),  # escape
+            (50, Verdict.REVIEW, "low", ["water_spot", "oil_spot"], None),
+            (100, Verdict.FAIL, "high", ["weld_line", "punching_hole"], Verdict.FAIL),
+            (200, Verdict.PASS, "high", [], None),
+        ]
+        for age_hours, verdict, band, defects, review in rows:
+            item = Inspection(
+                original_filename=f"plate_{age_hours}.jpg",
+                stored_filename=f"stored_{age_hours}.jpg",
+                verdict=verdict,
+                predicted_class=defects[0] if defects else None,
+                confidence=0.91,
+                confidence_band=band,
+                severity="moderate",
+                detection_count=len(defects),
+                latency_ms=40.0 + age_hours,
+                present_defects_json=json.dumps(
+                    {
+                        name: {"score": 0.9, "regions": 1, "source": "both"}
+                        for name in defects
+                    }
+                )
+                if defects
+                else None,
+                created_at=now - timedelta(hours=age_hours),
+                created_by_id=operator.id,
+            )
+            if review is not None:
+                item.review_verdict = review
+                item.reviewed_by_id = reviewer.id
+                item.reviewed_at = item.created_at + timedelta(hours=1)
+            session.add(item)
+            seeded.append(item)
+        session.commit()
+        seeded_ids = [item.id for item in seeded]
+
+    try:
+        for username in ("op1", "qa", "admin"):
+            client = client_for(username)
+            response = client.get("/dashboard")
+            assert response.status_code == 200, f"{username} dashboard failed"
+            body = response.text
+            # A missing context key raises in Jinja, so a 200 already proves the
+            # contract holds; these assertions prove the *populated* branch ran
+            # rather than the empty-state fallback.
+            if username == "op1":
+                assert "Last 12 hours" in body
+                assert "Whole plant" in body
+            elif username == "qa":
+                assert "Escapes caught by review" in body
+                assert "14-day trend" in body
+                assert "How long the queue has waited" in body
+                assert "Defect types found together" in body
+            else:
+                assert "Inference latency" in body
+                assert "Failed sign-ins" in body
+                assert "Inspection volume by user" in body
+    finally:
+        # Leave the shared database as it was found; this module runs alongside
+        # others that count rows.
+        with SessionLocal() as session:
+            for row_id in seeded_ids:
+                row = session.get(Inspection, row_id)
+                if row is not None:
+                    session.delete(row)
+            session.commit()
+
+def test_process_alarm_fires_on_a_rising_defect_rate():
+    """The panel this product exists for: catch a process fault while it happens.
+
+    Seeds a defect at a low rate over the baseline window and a high rate over the
+    recent one, and asserts it is surfaced with the team that owns the machine. A
+    second defect is held flat to prove the alarm discriminates rather than firing
+    on whatever is most common.
+
+    The query is plant-wide by design, so rows left by other tests in this shared
+    database would contribute to both rates and make the result meaningless. The
+    whole test therefore runs inside a transaction that is rolled back: the clear
+    and the seeded rows are visible to the function under test and to nothing else.
+    """
+    from datetime import timedelta
+
+    from web.models import utcnow
+    from web.routers.dashboard import _process_alarms
+
+    now = utcnow()
+
+    def row(days_ago: float, defects, owner_id: int):
+        return Inspection(
+            original_filename=f"alarm_{days_ago}.jpg",
+            stored_filename="s.jpg",
+            verdict=Verdict.FAIL if defects else Verdict.PASS,
+            predicted_class=defects[0] if defects else None,
+            confidence=0.9,
+            confidence_band="high",
+            severity="moderate",
+            present_defects_json=json.dumps(
+                {d: {"score": 0.9, "regions": 1, "source": "both"} for d in defects}
+            ),
+            created_at=now - timedelta(days=days_ago),
+            created_by_id=owner_id,
+        )
+
+    with SessionLocal() as session:
+        operator = session.query(User).filter_by(username="op1").first()
+        try:
+            session.query(Inspection).delete()
+            session.flush()
+
+            # Baseline (7-28 days ago): 40 surfaces — oil_spot on 2 (5%),
+            # scratches on 8 (20%).
+            for i in range(40):
+                defects = []
+                if i < 2:
+                    defects.append("oil_spot")
+                if i < 8:
+                    defects.append("scratches")
+                session.add(row(10 + (i % 15), defects, operator.id))
+
+            # Recent (last 7 days): 20 surfaces — oil_spot on 8 (40%, an eightfold
+            # rise), scratches on 4 (20%, unchanged).
+            for i in range(20):
+                defects = []
+                if i < 8:
+                    defects.append("oil_spot")
+                if i < 4:
+                    defects.append("scratches")
+                session.add(row(1 + (i % 5), defects, operator.id))
+
+            session.flush()
+
+            alarms = {a["defect"]: a for a in _process_alarms(session)}
+
+            assert "oil_spot" in alarms, (
+                f"a defect that multiplied its rate must alarm; got {list(alarms)}"
+            )
+            assert alarms["oil_spot"]["factor"] > 2.0
+            # An alarm is only useful if it names who fixes it.
+            assert alarms["oil_spot"]["owner"] == "Mill lubrication / maintenance"
+            assert alarms["oil_spot"]["action"]
+
+            # A defect holding steady must not be flagged merely for being common.
+            assert "scratches" not in alarms, (
+                "a flat rate must not alarm — that is what keeps the panel readable"
+            )
+        finally:
+            # Discards both the clear and the seeded rows.
+            session.rollback()

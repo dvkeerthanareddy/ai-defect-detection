@@ -31,6 +31,20 @@ classes:
   - rolled_pit
   - crease
   - waist_folding
+  # --- MT-Defect: sintered magnetic tile ------------------------------------
+  # A different product, deliberately. The system is sold as surface inspection
+  # for manufacturing, not for one mill, and a third corpus with its own optics,
+  # lighting and defect physics is the honest test of whether the pipeline
+  # generalises or has been tuned to steel.
+  - blowhole
+  - break
+  - crack
+  - fray
+  - uneven_grind
+  # The only class in the taxonomy that is not a defect. It exists so the
+  # classifier can positively assert a surface is clean, rather than PASS being
+  # inferable only from the detector drawing nothing. See inference.defect_free_class.
+  - defect_free
 
 # Datasets to combine. Each entry is scanned independently and its labels mapped
 # through `aliases` onto the taxonomy above, so a class that two datasets both
@@ -70,6 +84,24 @@ datasets:
       # in the source annotations, not a separate defect.
       10_yaozhe: waist_folding
       10_yaozhed: waist_folding
+  - name: MT-Defect
+    dir: data/raw/MT-Defect
+    aliases:
+      MT_Blowhole: blowhole
+      MT_Break: break
+      MT_Crack: crack
+      MT_Fray: fray
+      MT_Uneven: uneven_grind
+      MT_Free: defect_free
+    # Segmentation masks live beside the photographs with the same stem and a
+    # .png extension. A file scan cannot tell them apart from surfaces, so
+    # without this every class count doubles and the model trains on binary
+    # blobs. scripts/prepare_mt_defect.py converts those masks into VOC boxes.
+    exclude:
+      - "*.png"
+      - "*/*.png"
+      - "*/*/*.png"
+      - "dataset.jpg"
 
 paths:
   # Kept for backwards compatibility and for the single-dataset scripts; the
@@ -123,11 +155,16 @@ detector:
   # 25, not 60: at 640px over 4,112 images each epoch costs roughly 9-11 minutes
   # on Apple MPS, so 60 epochs would be a ~10 hour run. 25 with patience 8 reaches
   # a usable model in a few hours; raise both if training on a CUDA GPU.
-  epochs: 25
-  patience: 8
-  # Randomly varies image size +/-50% per batch during training, so one model
-  # copes with both a 200px crop and a defect a few pixels across on a full plate.
-  multi_scale: true
+  epochs: 20
+  patience: 6
+  # Disabled: multi-scale varies the image size per batch, which changes the
+  # anchor-point count, and on Apple MPS that trips a shape-mismatch inside
+  # Ultralytics' task-aligned assigner (tal.py get_box_metrics) after a few
+  # epochs. The failure is stochastic — it survived 5 epochs before crashing —
+  # which is exactly what a size-dependent indexing bug looks like. Fixed 640px
+  # already gives the resolution the large plates need; re-enable on CUDA, where
+  # this path is better exercised.
+  multi_scale: false
 
 inference:
   # ---- decision bands ------------------------------------------------------
@@ -143,12 +180,22 @@ inference:
   high_confidence: 0.85
   review_confidence: 0.60
 
-  # Name of a defect-free class, if this deployment trained one. With NEU-DET
-  # alone leave it null: all 1800 images contain a defect, so the classifier has
-  # no way to assert a surface is clean and PASS can only come from the detector
-  # finding no region. Set this to e.g. "good" once defect-free plant images are
-  # added to data/raw, and a confident "good" prediction will PASS.
-  defect_free_class: null
+  # The class that means "this surface is clean". Enabled now that MT-Defect
+  # contributes 952 verified defect-free tiles — before that, every image in the
+  # corpus contained a defect, so the classifier had no way to assert a surface
+  # was good and PASS could only be inferred from the detector drawing nothing.
+  #
+  # SCOPE, because this is easy to over-read: the only clean surfaces in the
+  # training set are magnetic tiles. A confident `defect_free` therefore certifies
+  # a tile, not a steel strip. A clean steel plate still reaches PASS the old way —
+  # detector finds no region and no confident classification contradicts it. Feed
+  # in clean plant images of your own product line and that changes.
+  defect_free_class: defect_free
+
+  # Score above which a multi-label classifier counts a class as *present* on the
+  # surface. Only consulted for a sigmoid head: under softmax the scores compete,
+  # so a second-place 0.3 means "probably not this", not "also this".
+  multi_label_threshold: 0.5
 
   # Kept for backwards compatibility with earlier runs and the Streamlit console.
   classifier_min_confidence: 0.60

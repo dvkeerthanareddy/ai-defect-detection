@@ -77,20 +77,43 @@
     });
   }
 
-  /* ---- annotated / original image toggle ------------------------------ */
-  const image = document.getElementById("inspection-image");
-  document.querySelectorAll("[data-image-tab]").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.preventDefault();
-      if (!image) return;
-      const base = image.src.split("?")[0];
-      const wantsAnnotated = button.dataset.imageTab === "annotated";
-      image.src = wantsAnnotated ? `${base}?annotated=true` : base;
-      document
-        .querySelectorAll("[data-image-tab]")
-        .forEach((b) => b.classList.remove("is-active"));
-      button.classList.add("is-active");
-    });
+  /* ---- annotated / original comparison slider -------------------------
+     The range input is the single source of truth for the split; this only
+     mirrors its value into a CSS variable. Sizing the clipped image to the
+     frame keeps the two layers pixel-aligned when the frame is responsive —
+     without it the top image reflows as its container narrows and the boxes
+     drift away from the defect they mark, which is precisely the thing a
+     reviewer is using this control to check. */
+  document.querySelectorAll("[data-imgcompare]").forEach((widget) => {
+    const range = widget.querySelector("[data-imgcompare-range]");
+    const clipped = widget.querySelector("[data-imgcompare-clip] img");
+    const frame = widget.querySelector(".imgcompare__frame");
+    if (!range || !clipped || !frame) return;
+
+    const applySplit = () => {
+      widget.style.setProperty("--split", `${range.value}%`);
+    };
+    const matchFrameWidth = () => {
+      clipped.style.width = `${frame.clientWidth}px`;
+      clipped.style.height = "auto";
+    };
+
+    range.addEventListener("input", applySplit);
+
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(matchFrameWidth).observe(frame);
+    } else {
+      window.addEventListener("resize", matchFrameWidth);
+    }
+    // The frame's height comes from the base image, so its width is only final
+    // once that image has decoded.
+    const base = widget.querySelector(".imgimgcompare__img--base");
+    if (base && !base.complete) {
+      base.addEventListener("load", matchFrameWidth, { once: true });
+    }
+
+    applySplit();
+    matchFrameWidth();
   });
 
   /* ---- confirm destructive actions ------------------------------------ */

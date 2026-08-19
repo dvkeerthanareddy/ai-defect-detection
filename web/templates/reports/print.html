@@ -129,19 +129,45 @@
   </table>
 
   <h2>Defect distribution</h2>
+  <p class="small">
+    Counted per defect type. {{ multi_defect_plates }} of {{ total }} surfaces
+    carried more than one type, so the counts below sum to more than the number of
+    surfaces inspected — "share" is the proportion of surfaces on which that defect
+    appeared, not a slice of a whole.
+  </p>
   <table class="data">
-    <thead><tr><th>Defect category</th><th class="right">Count</th>
-               <th class="right">Share</th></tr></thead>
+    <thead><tr><th>Defect category</th><th class="right">Surfaces</th>
+               <th class="right">Share of surfaces</th></tr></thead>
     <tbody>
       {% for name, count in distribution.items() %}
       <tr>
-        <td>{{ name }}</td>
+        <td>{{ name | defect_label }}</td>
         <td class="right">{{ count }}</td>
-        <td class="right">{{ (count / total) | percent }}</td>
+        <td class="right">{{ (count / total) | percent if total else '—' }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+
+  {% if top_pairs %}
+  <h2>Defect types occurring together</h2>
+  <p class="small">
+    Pairs found on the same surface. A pair that recurs is usually one upstream
+    cause producing two symptoms, which is where a process fix pays off more than
+    treating each defect separately.
+  </p>
+  <table class="data">
+    <thead><tr><th>Pair</th><th class="right">Surfaces</th></tr></thead>
+    <tbody>
+      {% for pair, count in top_pairs %}
+      <tr>
+        <td>{{ pair.split(' + ') | map('defect_label') | join(' + ') }}</td>
+        <td class="right">{{ count }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 
   <h2>Severity</h2>
   <table class="data">
@@ -167,7 +193,10 @@
         <td>{{ item.id }}</td>
         <td class="nowrap">{{ item.created_at | datetime('%d %b %H:%M') }}</td>
         <td>{{ item.original_filename }}</td>
-        <td>{{ item.predicted_class or '—' }}</td>
+        <td>
+          {%- set names = item.present_defects.keys() | list -%}
+          {{ names | map('defect_label') | join(', ') if names else '—' }}
+        </td>
         <td class="right">
           {{ item.confidence | percent(0) if item.confidence else '—' }}
         </td>

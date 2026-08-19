@@ -47,6 +47,8 @@ reports/yolo_runs/
 web/data/
 data/raw/gc10det.zip
 
-# Training logs
+# Training logs and the pidfiles scripts/detach.py writes beside them
 reports/*.log
+reports/*.pid
+*.pid
 reports/metrics/*.bak

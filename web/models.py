@@ -163,6 +163,11 @@ class Inspection(Base):
     # model can gain outputs without a migration.
     detections_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     probabilities_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Every defect type found on this surface, not just the strongest one. A rolled
+    # plate routinely carries two or three at once, and a record naming only the top
+    # class points the mill at the wrong process. JSON keyed by class name:
+    # {"weld_line": {"regions": 2, "score": 0.99, "source": "both"}, ...}
+    present_defects_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     latency_ms: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
@@ -198,6 +203,64 @@ class Inspection(Base):
     @property
     def probabilities(self) -> Dict[str, float]:
         return json.loads(self.probabilities_json) if self.probabilities_json else {}
+
+    @property
+    def present_defects(self) -> Dict[str, Dict[str, Any]]:
+        """Defect types found on the surface, strongest first.
+
+        Falls back to the single predicted class for rows written before
+        multi-defect reporting existed, so old inspections still render.
+        """
+        if self.present_defects_json:
+            found = json.loads(self.present_defects_json)
+            return dict(
+                sorted(
+                    found.items(),
+                    key=lambda kv: float(kv[1].get("score") or 0.0),
+                    reverse=True,
+                )
+            )
+        if self.predicted_class:
+            return {
+                self.predicted_class: {
+                    "regions": self.detection_count,
+                    "score": self.confidence,
+                    "source": "classifier",
+                }
+            }
+        return {}
+
+    @property
+    def defect_type_count(self) -> int:
+        return len(self.present_defects)
+
+    @property
+    def disposition(self) -> Dict[str, str]:
+        """What should physically happen to this material.
+
+        Derived on read rather than stored: it is a pure function of fields that
+        are stored, so recomputing keeps it consistent if the rules are corrected,
+        while the inputs behind any past decision remain in the record.
+        """
+        from web.knowledge import disposition as _disposition
+
+        return _disposition(
+            self.final_verdict.value,
+            self.severity,
+            list(self.present_defects),
+            self.defect_area_fraction or 0.0,
+        )
+
+    @property
+    def causes(self) -> List[Dict[str, str]]:
+        """Probable upstream cause and owning team, one entry per defect found."""
+        from web.knowledge import causes_for
+
+        return causes_for(list(self.present_defects))
+
+    @property
+    def has_multiple_defect_types(self) -> bool:
+        return self.defect_type_count > 1
 
     @property
     def is_reviewed(self) -> bool:

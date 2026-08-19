@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import csv
+import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 import torch
-from torch.utils.data import DataLoader, WeightedRandomSampler
+from PIL import Image
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 from torchvision import datasets, transforms
 
 # ImageNet statistics — required because the backbones are ImageNet-pretrained.
@@ -121,3 +124,131 @@ def build_dataloaders(
     )
 
     return train_loader, val_loader, test_loader, train_set.classes
+
+
+# ---------------------------------------------------------------------------
+# Multi-label
+# ---------------------------------------------------------------------------
+
+
+def _normalise_label(text: str) -> str:
+    return text.lower().replace("-", "").replace("_", "").replace(" ", "")
+
+
+def build_label_lookup(classes: List[str], datasets: List[dict]) -> Dict[str, int]:
+    """Map every spelling a dataset uses onto a class index.
+
+    Same normalisation and alias handling as the split and YOLO conversion, so a
+    VOC ``<name>`` written in one dataset's vocabulary resolves to the shared
+    index rather than being dropped.
+    """
+    lookup = {_normalise_label(name): index for index, name in enumerate(classes)}
+    for dataset in datasets:
+        for source, target in (dataset.get("aliases") or {}).items():
+            if target in classes:
+                lookup[_normalise_label(str(source))] = classes.index(target)
+    return lookup
+
+
+class MultiLabelDefectDataset(Dataset):
+    """Images with a multi-hot target of every defect class present.
+
+    Targets come from the Pascal VOC annotations rather than the folder name:
+    ~15% of images in this corpus carry more than one distinct defect class, and
+    the folder only records the dominant one. Training against the folder label
+    therefore teaches the model that a plate with a punching hole *and* a weld
+    line is only one of the two.
+
+    Images without a usable annotation fall back to a single positive for their
+    folder class, so nothing is silently dropped from training.
+    """
+
+    def __init__(
+        self,
+        rows: List[Dict[str, str]],
+        classes: List[str],
+        label_lookup: Dict[str, int],
+        transform,
+    ) -> None:
+        self.rows = rows
+        self.classes = classes
+        self.lookup = label_lookup
+        self.transform = transform
+
+    def __len__(self) -> int:
+        return len(self.rows)
+
+    def _targets_for(self, row: Dict[str, str]) -> torch.Tensor:
+        target = torch.zeros(len(self.classes), dtype=torch.float32)
+        annotation = row.get("annotation_path") or ""
+
+        if annotation and Path(annotation).exists():
+            try:
+                root = ET.parse(annotation).getroot()
+            except ET.ParseError:
+                root = None
+            if root is not None:
+                for obj in root.findall("object"):
+                    name = (obj.findtext("name") or "").strip()
+                    index = self.lookup.get(_normalise_label(name))
+                    if index is not None:
+                        target[index] = 1.0
+
+        # No annotation, unparseable, or no recognised object: fall back to the
+        # folder label so the image still contributes a positive example.
+        if target.sum() == 0 and row["class"] in self.classes:
+            target[self.classes.index(row["class"])] = 1.0
+        return target
+
+    def __getitem__(self, index: int):
+        row = self.rows[index]
+        with Image.open(row["image_path"]) as handle:
+            image = self.transform(handle.convert("RGB"))
+        return image, self._targets_for(row)
+
+
+def build_multilabel_dataloaders(
+    manifest_path: Path,
+    classes: List[str],
+    datasets: List[dict],
+    image_size: int,
+    batch_size: int,
+    num_workers: int = 2,
+) -> Tuple[DataLoader, DataLoader, DataLoader, List[str]]:
+    """Train/val/test loaders over the manifest, with multi-hot targets.
+
+    Reads the same manifest the single-label path uses, so both share one
+    leak-free split.
+    """
+    if not manifest_path.exists():
+        raise FileNotFoundError(
+            f"Manifest not found at {manifest_path}. Run `python -m src.prepare_data`."
+        )
+
+    with open(manifest_path, newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+
+    lookup = build_label_lookup(classes, datasets)
+    by_split: Dict[str, List[Dict[str, str]]] = {"train": [], "val": [], "test": []}
+    for row in rows:
+        if row["split"] in by_split:
+            by_split[row["split"]].append(row)
+
+    loaders = []
+    for split in ("train", "val", "test"):
+        dataset = MultiLabelDefectDataset(
+            by_split[split],
+            classes,
+            lookup,
+            build_transforms(image_size, train=(split == "train")),
+        )
+        loaders.append(
+            DataLoader(
+                dataset,
+                batch_size=batch_size,
+                shuffle=(split == "train"),
+                num_workers=num_workers,
+                pin_memory=False,
+            )
+        )
+    return loaders[0], loaders[1], loaders[2], classes

@@ -15,6 +15,7 @@ or standalone:
 
 from __future__ import annotations
 
+import csv
 import os
 import sys
 import tempfile
@@ -110,7 +111,14 @@ def test_single_upload_classifies_correctly_and_persists():
     with SessionLocal() as session:
         item = session.get(Inspection, inspection_id)
         assert item is not None
-        assert item.predicted_class == "scratches", "known-class image misclassified"
+        # The classifier has a multi-label head, so the labelled defect must be in
+        # the set of defects reported as present. Asserting on predicted_class
+        # (argmax) instead would fail on a surface carrying two real defects
+        # whenever the second one scores marginally higher — a property of the
+        # summary, not a misclassification.
+        assert "scratches" in item.present_defects, (
+            f"known-class image misclassified: found {list(item.present_defects)}"
+        )
         assert item.confidence > 0.5
         assert item.verdict is Verdict.FAIL, "a defect image must not PASS"
         assert item.latency_ms and item.latency_ms > 0
@@ -146,8 +154,14 @@ def test_batch_upload_groups_inspections():
             session.scalars(select(Inspection).where(Inspection.batch_id == batch_id))
         )
         assert len(rows) == 3
-        predicted = {item.predicted_class for item in rows}
-        assert predicted == {"scratches", "patches", "crazing"}
+        # Each upload must find its own labelled defect. Union rather than equality:
+        # a surface may legitimately carry a second defect type as well.
+        for item, expected in zip(
+            sorted(rows, key=lambda r: r.id), ("scratches", "patches", "crazing")
+        ):
+            assert expected in item.present_defects, (
+                f"{expected} not found; got {list(item.present_defects)}"
+            )
 
 
 @requires_models
@@ -163,7 +177,7 @@ def test_texture_defect_is_classified_but_may_not_localise():
 
     with SessionLocal() as session:
         item = session.get(Inspection, inspection_id)
-        assert item.predicted_class == "crazing"
+        assert "crazing" in item.present_defects
         assert item.verdict is Verdict.FAIL
         if item.detection_count == 0:
             assert item.severity == "unlocalised"
@@ -235,7 +249,9 @@ def test_any_decodable_image_format_is_accepted():
         inspection_id = int(response.headers["location"].rsplit("/", 1)[1])
         with SessionLocal() as session:
             item = session.get(Inspection, inspection_id)
-            assert item.predicted_class == "scratches", filename
+            # Same image, so the same defects must be found regardless of the
+            # container format it arrived in — that is what this test is checking.
+            assert "scratches" in item.present_defects, filename
 
 
 @requires_models
@@ -273,6 +289,82 @@ def test_review_and_csv_export_round_trip():
         "yes" if model_verdict != "PASS" else "no"
     )
     assert fields[header.index("reviewed_by")] == REVIEWER
+
+
+@requires_models
+def test_every_defect_type_found_is_persisted_and_exported():
+    """A surface can carry several defect types, and all of them must survive.
+
+    This is the whole point of the sigmoid head: a record that keeps only the
+    strongest class sends the mill after one cause when there were two. The test
+    asserts the count is consistent end to end — model output, stored row, and CSV
+    export — rather than asserting a specific number of defects, which depends on
+    the trained weights.
+    """
+    response = _upload(_client(OPERATOR), [_sample("scratches")])
+    inspection_id = int(response.headers["location"].rsplit("/", 1)[1])
+
+    with SessionLocal() as session:
+        item = session.get(Inspection, inspection_id)
+        assert item.present_defects_json, "defect types were not persisted"
+        found = item.present_defects
+        assert found, "no defect types recorded for a defective surface"
+        assert item.defect_type_count == len(found)
+        assert item.has_multiple_defect_types == (len(found) > 1)
+        # The exact key names are the contract between src.predict and the
+        # templates. Jinja renders an unknown attribute as an empty string, so a
+        # renamed key would silently blank the region counts on the detail page
+        # instead of raising — assert the shape here where it does raise.
+        for name, info in found.items():
+            assert set(info) == {"score", "regions", "source"}, (name, sorted(info))
+            assert info["source"] in {"detector", "classifier", "both"}, name
+            assert isinstance(info["regions"], int)
+
+    export = _client(REVIEWER).get("/reports/export.csv")
+    assert export.status_code == 200
+    lines = export.text.strip().splitlines()
+    header = lines[0].split(",")
+    assert "defect_types" in header and "defect_type_count" in header
+
+    row = next(line for line in lines[1:] if line.startswith(f"{inspection_id},"))
+    fields = next(csv.reader([row]))
+    assert set(fields[header.index("defect_types")].split("|")) == set(found)
+    assert fields[header.index("defect_type_count")] == str(len(found))
+
+
+def test_legacy_rows_without_defect_types_still_render():
+    """Rows written before multi-defect reporting must not break the detail page.
+
+    The column was added to an existing database, so every historical inspection
+    has it NULL. Falling back to the single predicted class keeps those records
+    readable instead of showing a defective surface as having no defects.
+    """
+    legacy = Inspection(
+        original_filename="legacy.jpg",
+        stored_filename="legacy.jpg",
+        verdict=Verdict.FAIL,
+        predicted_class="scratches",
+        confidence=0.91,
+        severity="moderate",
+        detection_count=2,
+        present_defects_json=None,
+        created_by_id=1,
+    )
+    assert list(legacy.present_defects) == ["scratches"]
+    assert legacy.defect_type_count == 1
+    assert legacy.has_multiple_defect_types is False
+    assert legacy.present_defects["scratches"]["regions"] == 2
+
+    # And a row with neither must degrade to empty, not raise.
+    blank = Inspection(
+        original_filename="blank.jpg",
+        stored_filename="blank.jpg",
+        verdict=Verdict.PASS,
+        predicted_class=None,
+        created_by_id=1,
+    )
+    assert blank.present_defects == {}
+    assert blank.defect_type_count == 0
 
 
 def _run_standalone() -> int:

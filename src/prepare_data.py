@@ -85,7 +85,10 @@ def index_annotations(raw_dir: Path) -> Dict[str, Path]:
 
 
 def discover_images(
-    raw_dir: Path, classes: List[str], aliases: Optional[Dict[str, str]] = None
+    raw_dir: Path,
+    classes: List[str],
+    aliases: Optional[Dict[str, str]] = None,
+    exclude: Optional[List[str]] = None,
 ) -> Tuple[Dict[str, List[Path]], List[Path]]:
     """Group every image under ``raw_dir`` by inferred class.
 
@@ -93,6 +96,14 @@ def discover_images(
     two datasets that both contain "inclusion" collapse into one class instead of
     becoming two near-identical ones. Alias keys are matched with the same
     separator- and case-insensitive normalisation as class names.
+
+    ``exclude`` is a list of glob patterns matched against the path relative to
+    ``raw_dir``. Some corpora ship their segmentation masks beside the photographs
+    with the same stem and a different extension — MT-Defect stores ``x.jpg`` and
+    its mask ``x.png`` in one folder. Both look like images to a file scan, so
+    without this the masks are ingested as if they were surfaces: the class counts
+    double and the model trains on black-and-white blobs it will never see in
+    production.
 
     Returns the grouping plus any images that could not be assigned a class, so
     the caller can warn instead of silently dropping data.
@@ -107,9 +118,14 @@ def discover_images(
     grouped: Dict[str, List[Path]] = defaultdict(list)
     unmatched: List[Path] = []
 
+    patterns = list(exclude or [])
     for path in sorted(raw_dir.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in IMAGE_EXTENSIONS:
             continue
+        if patterns:
+            relative = path.relative_to(raw_dir)
+            if any(relative.match(pattern) for pattern in patterns):
+                continue
         label = classify_image(path, lookup)
         if label:
             grouped[label].append(path)
@@ -141,7 +157,10 @@ def discover_all(
             continue
 
         found, missed = discover_images(
-            Path(directory), classes, dataset.get("aliases")  # type: ignore[arg-type]
+            Path(directory),
+            classes,
+            dataset.get("aliases"),  # type: ignore[arg-type]
+            dataset.get("exclude"),  # type: ignore[arg-type]
         )
         counts = {label: len(paths) for label, paths in sorted(found.items())}
         per_dataset[name] = counts

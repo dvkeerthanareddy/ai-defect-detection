@@ -32,7 +32,7 @@ from sklearn.metrics import f1_score
 from tqdm import tqdm
 
 from src.config import Config, get_device, load_config, set_seed
-from src.datasets import build_dataloaders
+from src.datasets import build_dataloaders, build_multilabel_dataloaders
 from src.model import build_classifier, save_checkpoint, set_backbone_trainable
 
 
@@ -43,17 +43,22 @@ def run_epoch(
     device: str,
     optimiser: torch.optim.Optimizer | None = None,
     description: str = "",
+    multi_label: bool = False,
+    threshold: float = 0.5,
 ) -> Tuple[float, float, float]:
     """Run one pass over ``loader``. Trains when ``optimiser`` is given.
 
-    Returns ``(mean_loss, accuracy, macro_f1)``.
+    Returns ``(mean_loss, accuracy, macro_f1)``. In multi-label mode "accuracy"
+    is **exact-match** accuracy — every class on the image predicted correctly,
+    which is a deliberately harsh measure — and macro-F1 is averaged over classes
+    after thresholding the per-class sigmoid outputs.
     """
     is_training = optimiser is not None
     model.train(is_training)
 
     total_loss = 0.0
-    all_predictions: List[int] = []
-    all_targets: List[int] = []
+    all_predictions: List = []
+    all_targets: List = []
 
     progress = tqdm(loader, desc=description, leave=False, ncols=88)
     for images, targets in progress:
@@ -69,9 +74,25 @@ def run_epoch(
             optimiser.step()
 
         total_loss += loss.item() * images.size(0)
-        all_predictions.extend(logits.argmax(dim=1).cpu().tolist())
-        all_targets.extend(targets.cpu().tolist())
+        if multi_label:
+            # Independent per-class probabilities, so threshold rather than argmax.
+            predicted = (torch.sigmoid(logits) >= threshold).int().cpu().numpy()
+            all_predictions.append(predicted)
+            all_targets.append(targets.int().cpu().numpy())
+        else:
+            all_predictions.extend(logits.argmax(dim=1).cpu().tolist())
+            all_targets.extend(targets.cpu().tolist())
         progress.set_postfix(loss=f"{loss.item():.3f}")
+
+    if multi_label:
+        predictions_arr = np.concatenate(all_predictions)
+        targets_arr = np.concatenate(all_targets)
+        n = max(len(targets_arr), 1)
+        accuracy = float((predictions_arr == targets_arr).all(axis=1).mean())
+        macro_f1 = f1_score(
+            targets_arr, predictions_arr, average="macro", zero_division=0
+        )
+        return total_loss / n, accuracy, macro_f1
 
     n = max(len(all_targets), 1)
     accuracy = float(np.mean(np.array(all_predictions) == np.array(all_targets)))
@@ -79,20 +100,34 @@ def run_epoch(
     return total_loss / n, accuracy, macro_f1
 
 
-def train(cfg: Config, overrides: Dict[str, object]) -> Path:
+def train(cfg: Config, overrides: Dict[str, object], multi_label: bool = False) -> Path:
     set_seed(cfg.seed)
     device = get_device()
     params = {**cfg.classifier, **{k: v for k, v in overrides.items() if v is not None}}
 
     print(f"Device: {device}")
     print(f"Backbone: {params['backbone']} | epochs: {params['epochs']}")
+    print(f"Mode: {'multi-label (sigmoid)' if multi_label else 'single-label (softmax)'}")
 
-    train_loader, val_loader, test_loader, classes = build_dataloaders(
-        processed_dir=cfg.path("processed_dir"),
-        image_size=int(params["image_size"]),
-        batch_size=int(params["batch_size"]),
-        num_workers=int(params["num_workers"]),
-    )
+    if multi_label:
+        # Targets come from the VOC annotations, so an image carrying both a
+        # punching hole and a weld line trains as both rather than as whichever
+        # one its folder happened to name.
+        train_loader, val_loader, test_loader, classes = build_multilabel_dataloaders(
+            manifest_path=cfg.path("metrics_dir") / "manifest.csv",
+            classes=cfg.classes,
+            datasets=cfg.datasets,
+            image_size=int(params["image_size"]),
+            batch_size=int(params["batch_size"]),
+            num_workers=int(params["num_workers"]),
+        )
+    else:
+        train_loader, val_loader, test_loader, classes = build_dataloaders(
+            processed_dir=cfg.path("processed_dir"),
+            image_size=int(params["image_size"]),
+            batch_size=int(params["batch_size"]),
+            num_workers=int(params["num_workers"]),
+        )
     print(
         f"Classes ({len(classes)}): {', '.join(classes)}\n"
         f"Images — train: {len(train_loader.dataset)}, "
@@ -105,7 +140,15 @@ def train(cfg: Config, overrides: Dict[str, object]) -> Path:
         pretrained=bool(params["pretrained"]),
     ).to(device)
 
-    criterion = nn.CrossEntropyLoss(label_smoothing=float(params["label_smoothing"]))
+    if multi_label:
+        # One independent binary decision per class. Label smoothing does not
+        # apply, and there is no softmax competition between classes — which is
+        # the whole point: two defects can both be present.
+        criterion = nn.BCEWithLogitsLoss()
+    else:
+        criterion = nn.CrossEntropyLoss(
+            label_smoothing=float(params["label_smoothing"])
+        )
     optimiser = torch.optim.AdamW(
         model.parameters(),
         lr=float(params["learning_rate"]),
@@ -118,6 +161,7 @@ def train(cfg: Config, overrides: Dict[str, object]) -> Path:
     freeze_epochs = int(params["freeze_epochs"])
     patience = int(params["early_stopping_patience"])
     checkpoint_path = cfg.path("models_dir") / "classifier.pt"
+    threshold = float(cfg.inference.get("multi_label_threshold", 0.5))
 
     history: List[Dict[str, float]] = []
     best_f1, best_epoch, epochs_without_improvement = -1.0, -1, 0
@@ -136,10 +180,12 @@ def train(cfg: Config, overrides: Dict[str, object]) -> Path:
             print(f"Epoch {epoch}: backbone unfrozen (full fine-tune)")
 
         train_loss, train_acc, train_f1 = run_epoch(
-            model, train_loader, criterion, device, optimiser, f"epoch {epoch} train"
+            model, train_loader, criterion, device, optimiser,
+            f"epoch {epoch} train", multi_label=multi_label, threshold=threshold,
         )
         val_loss, val_acc, val_f1 = run_epoch(
-            model, val_loader, criterion, device, None, f"epoch {epoch} val"
+            model, val_loader, criterion, device, None,
+            f"epoch {epoch} val", multi_label=multi_label, threshold=threshold,
         )
         scheduler.step()
 
@@ -169,10 +215,12 @@ def train(cfg: Config, overrides: Dict[str, object]) -> Path:
                 backbone=str(params["backbone"]),
                 classes=classes,
                 image_size=int(params["image_size"]),
+                multi_label=multi_label,
                 metrics={
                     "best_epoch": epoch,
                     "val_macro_f1": val_f1,
                     "val_accuracy": val_acc,
+                    "multi_label": multi_label,
                 },
             )
             print(f"  -> new best (val macro-F1 {val_f1:.4f}), saved checkpoint")
@@ -216,6 +264,12 @@ def main() -> None:
     parser.add_argument("--epochs", type=int, default=None)
     parser.add_argument("--batch-size", type=int, dest="batch_size", default=None)
     parser.add_argument("--learning-rate", type=float, dest="learning_rate", default=None)
+    parser.add_argument(
+        "--multi-label",
+        action="store_true",
+        dest="multi_label",
+        help="predict every defect present, not just the dominant one",
+    )
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -227,6 +281,7 @@ def main() -> None:
             "batch_size": args.batch_size,
             "learning_rate": args.learning_rate,
         },
+        multi_label=args.multi_label,
     )
 
 

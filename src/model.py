@@ -86,7 +86,15 @@ def save_checkpoint(
     classes: List[str],
     image_size: int,
     metrics: Dict[str, Any] | None = None,
+    multi_label: bool = False,
 ) -> None:
+    """Persist weights together with everything inference needs to interpret them.
+
+    ``multi_label`` matters as much as the weights: it decides whether the outputs
+    are competing softmax probabilities or independent per-class sigmoids. Reading
+    a multi-label checkpoint as single-label would silently return one defect and
+    hide the rest.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
@@ -94,6 +102,7 @@ def save_checkpoint(
             "backbone": backbone,
             "classes": classes,
             "image_size": image_size,
+            "multi_label": multi_label,
             "metrics": metrics or {},
         },
         path,
@@ -105,8 +114,9 @@ def load_checkpoint(
 ) -> Tuple[nn.Module, List[str], int, Dict[str, Any]]:
     """Rebuild a trained model from a checkpoint.
 
-    Returns ``(model, classes, image_size, metrics)``. The model is returned in
-    eval mode on the requested device.
+    Returns ``(model, classes, image_size, metrics)``, where ``metrics`` carries
+    ``multi_label`` so the caller applies sigmoid or softmax to match how the
+    model was trained. Older checkpoints without the key read as single-label.
     """
     if not Path(path).exists():
         raise FileNotFoundError(
@@ -121,4 +131,7 @@ def load_checkpoint(
     )
     model.load_state_dict(checkpoint["state_dict"])
     model.to(device).eval()
-    return model, classes, checkpoint["image_size"], checkpoint.get("metrics", {})
+
+    metrics = dict(checkpoint.get("metrics", {}))
+    metrics.setdefault("multi_label", bool(checkpoint.get("multi_label", False)))
+    return model, classes, checkpoint["image_size"], metrics

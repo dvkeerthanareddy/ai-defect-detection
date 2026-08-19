@@ -39,7 +39,17 @@
          {{ inspection.decision_reason }}</p>
     {% endif %}
     <p class="small" style="margin:.35rem 0 0">
-      {{ inspection.predicted_class or 'unclassified' }}
+      {%- set found = inspection.present_defects -%}
+      {% if found %}
+        {% for name in found %}<span class="chip chip--defect">{{ name | defect_label }}{%
+          if found[name].regions %} &times;{{ found[name].regions }}{% endif %}</span>{%
+          endfor %}
+        {% if inspection.has_multiple_defect_types %}
+          <span class="chip chip--multi">{{ inspection.defect_type_count }} defect types</span>
+        {% endif %}
+      {% else %}
+        unclassified
+      {% endif %}
       {% if inspection.confidence %}
         · {{ inspection.confidence | percent }} confidence
         {% if inspection.confidence_band %}
@@ -58,23 +68,55 @@
     </p>
   </div>
 
+  {# A verdict is not a decision. FAIL spans a water mark that can still be sold
+     at a lower grade and a crack network that has to go back to melt, and those
+     differ by orders of magnitude in cost. This is the line that tells the
+     operator what to physically do with the material. #}
+  {% set call = inspection.disposition %}
+  <div class="disposition disposition--{{ call.key }}">
+    <div class="disposition__head">
+      <span class="badge {{ call.badge }} badge--lg">{{ call.label }}</span>
+      <strong>{{ call.detail }}</strong>
+    </div>
+    <p class="small muted" style="margin:.45rem 0 0">{{ call.reason }}</p>
+  </div>
+
   <div class="grid grid--sidebar">
     <div style="display:flex; flex-direction:column; gap:1rem">
       <div class="card">
         {% if inspection.annotated_filename %}
-          <div class="image-tabs">
-            <button class="btn btn--secondary btn--sm is-active" data-image-tab="annotated">
-              Annotated
-            </button>
-            <button class="btn btn--secondary btn--sm" data-image-tab="original">
-              Original
-            </button>
+          {# A drag slider rather than two tabs. Verifying a box means checking it
+             sits on the actual defect, and tabs make you flip back and forth and
+             compare from memory. Here both images occupy the same pixels and the
+             boundary moves, so the comparison is direct.
+
+             The control is a real <input type="range">: that gives keyboard
+             (arrows/Home/End), touch, and screen-reader support without writing any
+             of it, which a div with pointer handlers would not. #}
+          <div class="imgcompare" data-imgcompare>
+            <div class="imgcompare__frame">
+              <img class="imgcompare__img imgimgcompare__img--base" alt="Inspected surface, unannotated"
+                   src="/inspection/{{ inspection.id }}/image">
+              <div class="imgcompare__clip" data-imgcompare-clip>
+                <img class="imgcompare__img" alt="Inspected surface with detected regions outlined"
+                     src="/inspection/{{ inspection.id }}/image?annotated=true">
+              </div>
+              <span class="imgcompare__handle" data-imgcompare-handle aria-hidden="true">
+                <span class="imgcompare__grip"></span>
+              </span>
+              <span class="imgcompare__tag imgimgcompare__tag--left">Detected</span>
+              <span class="imgcompare__tag imgimgcompare__tag--right">Original</span>
+              <input class="imgcompare__range" type="range" min="0" max="100" value="55"
+                     step="0.1" data-imgcompare-range
+                     aria-label="Reveal detected regions — drag to compare with the original">
+            </div>
+          </div>
+        {% else %}
+          <div class="image-panel">
+            <img id="inspection-image" alt="Inspected surface"
+                 src="/inspection/{{ inspection.id }}/image">
           </div>
         {% endif %}
-        <div class="image-panel">
-          <img id="inspection-image" alt="Inspected surface"
-               src="/inspection/{{ inspection.id }}/image{% if inspection.annotated_filename %}?annotated=true{% endif %}">
-        </div>
         <p class="muted small" style="margin:.6rem 0 0">
           {% if inspection.detection_count %}
             {{ inspection.detection_count }} defect region(s) localised, covering
@@ -111,9 +153,89 @@
       </div>
       {% endif %}
 
+      {% if inspection.present_defects %}
+      <div class="card card--flush">
+        <div class="card__head">
+          <h3>Defect types on this surface</h3>
+          <span class="badge {% if inspection.has_multiple_defect_types %}badge--warn{% else %}badge--neutral{% endif %}">
+            {{ inspection.defect_type_count }} found
+          </span>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead>
+              <tr><th>Defect type</th><th>Regions</th><th>Score</th><th>Evidence</th></tr>
+            </thead>
+            <tbody>
+              {% for name, info in inspection.present_defects.items() %}
+              <tr>
+                <td><strong>{{ name | defect_label }}</strong></td>
+                <td>{{ info.regions or '—' }}</td>
+                <td>{% if info.score %}{{ info.score | percent }}{% else %}—{% endif %}</td>
+                <td class="small muted">
+                  {# Which model saw it. "both" is the strongest evidence: the
+                     classifier recognised the defect type and the detector found
+                     a region to point at. #}
+                  {% if info.source == 'both' %}
+                    <span class="badge badge--pass">classifier + detector</span>
+                  {% elif info.source == 'detector' %}
+                    localised by detector
+                  {% else %}
+                    recognised by classifier
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if inspection.has_multiple_defect_types %}
+        <p class="small muted" style="margin:.75rem 1rem 1rem">
+          Several defect types were found together. That usually points at more than
+          one upstream cause, so each type is worth routing to its own process owner
+          rather than logging the plate under a single fault.
+        </p>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if inspection.causes %}
+      {# The gap between a computer-vision result and a useful one. A defect name
+         does not say which machine to look at; this routes each finding to the
+         process step that produces it and the team that owns it. #}
+      <div class="card card--flush">
+        <div class="card__head"><h3>Probable cause and owner</h3></div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead>
+              <tr><th>Defect</th><th>Likely upstream cause</th><th>Owner</th></tr>
+            </thead>
+            <tbody>
+              {% for row in inspection.causes %}
+              <tr>
+                <td><strong>{{ row.defect | defect_label }}</strong></td>
+                <td class="small">{{ row.cause }}
+                  <div class="muted" style="margin-top:.3rem">
+                    <strong>Next:</strong> {{ row.action }}
+                  </div>
+                </td>
+                <td class="small nowrap">{{ row.owner }}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small" style="margin:.75rem 1rem 1rem">
+          These are the standard causes for each defect class, offered as a
+          starting hypothesis — not a diagnosis. The same mark can have more than
+          one cause, and only your line knows its own history.
+        </p>
+      </div>
+      {% endif %}
+
       {% if inspection.probabilities %}
       <div class="card">
-        <h3>Class probabilities</h3>
+        <h3>Per-class scores</h3>
         <div class="bars" style="margin-top:.75rem">
           {% for name, value in inspection.probabilities.items() %}
           <div class="bar__row">
@@ -189,7 +311,13 @@
           <dd><span class="badge {{ inspection.verdict | verdict_class }}">{{ inspection.verdict.value }}</span></dd>
           <dt>Final verdict</dt>
           <dd><span class="badge {{ final | verdict_class }}">{{ final.value }}</span></dd>
-          <dt>Defect class</dt><dd>{{ inspection.predicted_class or '—' }}</dd>
+          <dt>Disposition</dt>
+          <dd><span class="badge {{ call.badge }}">{{ call.label }}</span></dd>
+          <dt>Defect types</dt>
+          <dd>
+            {%- set names = inspection.present_defects.keys() | list -%}
+            {{ names | map('defect_label') | join(', ') if names else '—' }}
+          </dd>
           <dt>Confidence</dt><dd>{{ inspection.confidence | percent if inspection.confidence else '—' }}</dd>
           <dt>Severity</dt>
           <dd><span class="badge {{ inspection.severity | severity_class }}">{{ inspection.severity }}</span></dd>

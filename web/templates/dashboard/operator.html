@@ -58,6 +58,109 @@
     </div>
   </div>
 
+  <!-- The shift's own rhythm. An operator can see their pace without doing
+       arithmetic on a table, and a flat run of empty hours is visible at a glance. -->
+  {% set hour_peak = (hourly | map(attribute='total') | max) or 0 %}
+  <div class="card" style="margin-bottom:1.25rem">
+    <div class="page__head" style="margin-bottom:.4rem">
+      <h3 style="margin:0">Last 12 hours</h3>
+      <div class="spacer"></div>
+      <span class="muted small">
+        {{ hourly | sum(attribute='total') }} inspected ·
+        {{ hourly | sum(attribute='fails') }} failed
+      </span>
+    </div>
+    {% if hour_peak %}
+    <div class="hours">
+      {% for slot in hourly %}
+      <div class="hours__col" title="{{ slot.label }} — {{ slot.total }} inspected, {{ slot.fails }} failed">
+        <span class="hours__stack">
+          <span class="hours__bar hours__bar--fail"
+                style="height: {{ (slot.fails / hour_peak * 100) | round(1) }}%"></span>
+          <span class="hours__bar hours__bar--ok"
+                style="height: {{ ((slot.total - slot.fails) / hour_peak * 100) | round(1) }}%"></span>
+        </span>
+        <span class="hours__tick">{{ slot.label[:2] }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+      <p class="muted small" style="margin:.4rem 0 0">
+        No inspections in the last 12 hours.
+      </p>
+    {% endif %}
+  </div>
+
+  <!-- A defect rate in isolation is unreadable: 12% is alarming on a good line and
+       excellent on a bad coil. The plant figure over the same window is what turns
+       it into a signal — a persistent gap usually points at this station's camera
+       or lighting rather than at the steel. -->
+  <div class="compare">
+    <div class="compare__row">
+      <span class="compare__label">You · 7 d</span>
+      <span class="compare__track">
+        <span class="compare__fill compare__fill--mine"
+              style="width: {{ (metrics.fail_rate * 100) | round(1) }}%"></span>
+      </span>
+      <span class="compare__value">{{ metrics.fail_rate | percent }}</span>
+    </div>
+    <div class="compare__row">
+      <span class="compare__label">Whole plant</span>
+      <span class="compare__track">
+        <span class="compare__fill compare__fill--plant"
+              style="width: {{ (metrics.plant_fail_rate * 100) | round(1) }}%"></span>
+      </span>
+      <span class="compare__value">{{ metrics.plant_fail_rate | percent }}</span>
+    </div>
+    <p class="muted small" style="margin:.6rem 0 0">
+      {% set gap = metrics.fail_rate - metrics.plant_fail_rate %}
+      {% if metrics.week_total < 5 %}
+        Too few inspections this week to read anything into the difference.
+      {% elif gap > 0.10 %}
+        You are finding noticeably more defects than the plant average — worth
+        checking the camera and lighting at your station before assuming the steel.
+      {% elif gap < -0.10 %}
+        You are finding fewer defects than the plant average.
+      {% else %}
+        In line with the plant average.
+      {% endif %}
+    </p>
+  </div>
+
+  {# An operator's defect count does not say what it cost. This is the same data
+     as the tally above, expressed as what physically happened to the steel. #}
+  {% set disp_total = dispositions.values() | map(attribute='count') | sum %}
+  {% if disp_total %}
+  <div class="card" style="margin-bottom:1.25rem">
+    <div class="page__head" style="margin-bottom:.6rem">
+      <h3 style="margin:0">What your surfaces became</h3>
+      <div class="spacer"></div>
+      <span class="muted small">{{ disp_total }} inspected · 7 d</span>
+    </div>
+    <div class="disp-bar">
+      {% for key in ['release', 'downgrade', 'rework', 'scrap', 'hold'] %}
+        {% set row = dispositions[key] %}
+        {% if row.count %}
+        <span class="disp-bar__seg disp-bar__seg--{{ key }}"
+              style="width: {{ (row.count / disp_total * 100) | round(2) }}%"
+              title="{{ row.label }} — {{ row.count }}"></span>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="disp-key">
+      {% for key in ['release', 'downgrade', 'rework', 'scrap', 'hold'] %}
+        {% set row = dispositions[key] %}
+        {% if row.count %}
+        <span class="disp-key__item">
+          <span class="disp-key__dot disp-bar__seg--{{ key }}"></span>
+          {{ row.label }} <strong>{{ row.count }}</strong>
+        </span>
+        {% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
   <div class="page__head" style="margin-bottom:.9rem">
     <h2 style="margin:0">Your shift log</h2>
     <div class="spacer"></div>
@@ -75,7 +178,10 @@
         <img class="feed__thumb" loading="lazy" alt=""
              src="/inspection/{{ item.id }}/image{% if item.annotated_filename %}?annotated=true{% endif %}">
         <span class="feed__body">
-          <strong>{{ item.predicted_class or 'unclassified' }}</strong>
+          <strong>
+            {%- set names = item.present_defects.keys() | list -%}
+            {{ names | map('defect_label') | join(' + ') if names else 'unclassified' }}
+          </strong>
           <span class="muted">
             {{ item.original_filename }}
             {% if item.confidence %} · {{ item.confidence | percent }}{% endif %}
@@ -109,7 +215,7 @@
     <div class="bars" style="margin-top:.75rem">
       {% for name, count in distribution.items() %}
       <div class="bar__row">
-        <span class="bar__label" title="{{ name }}">{{ name }}</span>
+        <span class="bar__label" title="{{ name }}">{{ name | defect_label }}</span>
         <span class="bar__track">
           <span class="bar__fill" style="width: {{ (count / top * 100) | round(1) }}%"></span>
         </span>
@@ -118,8 +224,13 @@
       {% endfor %}
     </div>
     <p class="muted small" style="margin:.7rem 0 0">
-      Your last 7 days. Anything the model was unsure about has gone to a quality
-      engineer — you do not need to chase it.
+      Your last 7 days, counted per defect type — a surface carrying two defects
+      appears under both.
+      {% if multi.multi %}
+        {{ multi.multi }} of {{ multi.surfaces }} surfaces carried more than one.
+      {% endif %}
+      Anything the model was unsure about has gone to a quality engineer — you do
+      not need to chase it.
     </p>
   </div>
   {% endif %}

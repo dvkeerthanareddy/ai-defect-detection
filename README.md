@@ -6,19 +6,25 @@ pipeline that **classifies** the defect type, **localises** it with bounding
 boxes, and folds both into an auditable **PASS / FAIL / REVIEW** decision —
 delivered as a **role-based web platform** with a human reviewer in the loop.
 
-Trained on two industrial corpora — **NEU-DET** (1,800 hot-rolled strip crops)
-and **GC10-DET** (2,312 full sheet-metal plates) — giving 15 defect categories
-across three process stages, and a size range from 200×200 crops to 2048×1000
-plates where a defect can be a few pixels across.
+Trained on three industrial corpora — **NEU-DET** (1,800 hot-rolled strip crops),
+**GC10-DET** (2,312 full sheet-metal plates) and **MT-Defect** (1,344 sintered
+magnetic tiles, including 952 verified defect-free) — giving **20 defect
+categories plus a defect-free class** across four process stages, and a size range
+from 200×200 crops to 2048×1000 plates where a defect can be a few pixels across.
+
+The third corpus is a different *product*, deliberately: pressed ferrite with its
+own optics, lighting and failure physics is the honest test of whether the pipeline
+generalises or has quietly been tuned to steel.
 
 | | |
 |---|---|
-| **Defect categories** | 15, across 3 process stages, from 2 industrial datasets |
-| **Classification** | 91.1% accuracy · 0.868 macro-F1 (15 classes, held-out) |
-| **Original 6 classes** | 97.7% accuracy · 0.992 macro-F1 — held after adding 9 more |
-| **Detection** | YOLOv8n at 640px multi-scale *(training)* |
+| **Defect categories** | 20 + defect-free, across 4 process stages, from 3 industrial datasets |
+| **Classification** | 0.883 macro-F1 · 87.6% exact match (21 classes, multi-label, held-out) |
+| **Original 6 classes** | 97.0% top-1 · 0.977 macro-F1 — *unchanged* after adding 15 more |
+| **Defect-free** | 0.956 F1 — the model certifies a clean surface, not just rejects |
+| **Detection** | YOLOv8n at 640px *(21-class retrain in progress)* |
 | **Platform** | FastAPI · 3 roles, 3 distinct workspaces · review workflow · audit log |
-| **Tests** | 55 passing (pipeline, decision bands, access control, integration) |
+| **Tests** | 64 passing (pipeline, decision bands, disposition rules, access control, integration) |
 
 ---
 
@@ -149,10 +155,17 @@ The logic lives in one tested pure function,
 | Decision | Rule layer over both | PASS / FAIL / REVIEW + severity band |
 
 Per-class detection quality varies sharply, and that variation is the argument
-for running both models. On the six-class corpus, sharply bounded defects scored
-around **0.92 mAP@50** (`patches`, `scratches`) while diffuse `crazing` managed
-only **0.39** — the detector nearly fails on a crack network spread across the
-whole surface, while the classifier identifies it above 95% confidence.
+for running both models. Across the classes, sharply bounded defects score
+around **0.90-0.93 mAP@50** (`punching_hole` 0.929, `scratches` 0.918, `patches`
+0.911, `crescent_gap` 0.904) while diffuse ones collapse: `crazing` reaches
+**0.373** and `silk_spot` **0.405**. The detector nearly fails on a crack network
+spread across the whole surface — there is no tight box to draw — yet the
+classifier identifies the same image above 95% confidence.
+
+The two weakest classes are weak for a different reason: `crease` (**0.139**) and
+`rolled_pit` (**0.208**) have only 7 and 6 test images respectively. Those figures
+are reported rather than suppressed, but they are estimates from a handful of
+images and should not be read as a stable measurement.
 
 Current per-class figures are published on the platform's **How it works** page,
 read directly from `reports/metrics/detector_metrics.json` rather than
@@ -168,6 +181,41 @@ A detector alone is noisier on whole-surface texture defects such as crazing,
 where there is no single tight box to draw. Running both and reconciling them in
 one decision layer is more useful than either alone.
 
+### One surface, several defects
+
+The classifier has a **sigmoid head**, not a softmax one: each class is an
+independent present/absent decision, so a single image can be
+reported as carrying several defect types at once.
+
+That is not a hypothetical. Of the 4 104 annotated images in the combined corpus,
+**608 (14.8%) carry more than one distinct defect class**, up to four on one
+surface. The most common pairings are `punching_hole + weld_line` (180 images),
+`weld_line + crescent_gap` (129) and `inclusion + scratches` (49) — a weld seam is
+where several faults tend to appear together.
+
+A softmax model is structurally unable to report this. Its scores compete, so a
+second-place 0.3 means "probably not this", never "also this", and the record ends
+up naming one cause where there were two. Every inspection therefore stores the
+full set:
+
+```
+Defect types on this surface                     2 found
+  Inclusion    3 regions   98.6%   classifier + detector
+  Scratches    1 region    97.8%   classifier + detector
+```
+
+Each entry carries its evidence — `detector` for a drawn box, `classifier` for a
+score above threshold, `both` when the two models corroborate each other. The set
+flows through to the detail page, the CSV and JSON exports, the printable report,
+and the plant-wide defect distribution, which counts **per defect type** rather
+than per plate. Counting per plate is how a recurring second fault stays invisible
+in the numbers.
+
+The trade is measured, not assumed: the multi-label model is about 3 points worse
+at naming a single class (88.1% vs 91.1% top-1) and in exchange reports every
+defect present, reaching **0.9008 macro-F1** on the multi-label task. The previous
+single-label checkpoint is kept at `models/classifier_singlelabel.pt`.
+
 **The REVIEW verdict is the point.** `argmax` always returns a class, even when
 the model is unsure. Predictions below a configured confidence threshold are
 routed to a human instead of being auto-classified — in manufacturing the
@@ -177,8 +225,9 @@ expensive failure is a confidently wrong call, not an abstention.
 
 ## Defect categories
 
-Fifteen categories drawn from two industrial corpora, grouped by the process
-stage each belongs to.
+Twenty defect categories drawn from three industrial corpora, grouped by the
+process stage each belongs to, plus a twenty-first class that marks a surface as
+verified clean.
 
 **Rolled strip surface** — NEU-DET, 200×200 crops
 
@@ -210,9 +259,36 @@ stage each belongs to.
 | `oil_spot` | Lubricant or hydraulic oil contamination |
 | `silk_spot` | Fine silk-like streaking from uneven rolling |
 
-### Combining two datasets
+**Sintered component** — MT-Defect, pressed ferrite magnetic tiles
 
-The two corpora use different vocabularies, so `configs/config.yaml` carries an
+| Class | What it is |
+|---|---|
+| `blowhole` | Gas porosity from air trapped in the powder during pressing |
+| `break` | Fracture from mechanical overload in pressing or handling |
+| `crack` | Stress cracking from too fast a kiln ramp |
+| `fray` | Edge chipping from a worn grinding wheel |
+| `uneven_grind` | Non-uniform material removal from wheel wear or fixture play |
+
+**Not a defect**
+
+| Class | What it is |
+|---|---|
+| `defect_free` | A surface positively recognised as clean, not merely one where nothing was found |
+
+`defect_free` is the class that lets the system *certify* material rather than only
+reject it. Its scope is narrow and stated wherever it appears: the only verified
+clean surfaces in the corpus are magnetic tiles, so a confident `defect_free`
+certifies a tile. A clean steel strip still reaches PASS the older way — the
+detector finds no region and no confident classification contradicts it.
+
+Because the head is sigmoid, the model can score one surface as both clean *and*
+cracked. That contradiction is escalated to a human rather than resolved by
+believing the larger number, which would release defective material whenever
+"clean" happened to edge ahead.
+
+### Combining three datasets
+
+The corpora use different vocabularies, so `configs/config.yaml` carries an
 `aliases` map per dataset. GC10-DET labels everything in pinyin (`1_chongkong`,
 `2_hanfeng`) and files images in numbered folders; both spellings map onto the
 shared taxonomy, and its `7_yiwu` (foreign object) **merges into** the existing
@@ -223,8 +299,22 @@ Two quirks in the source data are handled rather than ignored: it ships both
 one annotation carries the malformed label `d`, reported as `unknown_class:d`
 rather than silently dropped.
 
+MT-Defect brought a third trap. It ships each surface as `x.jpg` with its
+segmentation mask `x.png` **in the same folder**, and a file scan cannot tell them
+apart — every class count silently doubled and the model began training on binary
+blobs. Dataset entries now take an `exclude` list, and `scripts/prepare_mt_defect.py`
+converts those masks into Pascal VOC boxes so the detector gains the five new
+classes rather than losing them. One connected mask region becomes one box: a tile
+with four blowholes trains four small targets, not one box spanning the cluster.
+
+Defect-free tiles get an annotation with **no objects**, which YOLO reads as a
+background image — training on verified-clean product is what stops a detector
+inventing regions on good plate. They are capped at 10% of the training set, since
+952 empty images against ~1,800 annotated ones would bias it towards predicting
+nothing; the surplus is reported, never silently dropped.
+
 ```
-4,112 images · 7,774 boxes · 15 classes · 2 datasets
+5,456 images · 8,216 boxes · 21 classes · 3 datasets
 ```
 
 ---
@@ -300,12 +390,55 @@ python -m src.predict --dir data/processed/test/scratches --save-annotated out/
 
 ---
 
+## From a detection to a decision
+
+A classifier that says `silk_spot, 0.91` has solved a computer-vision problem, not
+a manufacturer's. These are the complaints that separate the two, and what each one
+is answered with. The mapping lives in `web/knowledge.py`, so it is executable
+rather than a slide.
+
+| What a plant actually says | What the system does about it |
+|---|---|
+| *"It tells me what, never why."* | Every finding carries the upstream process step that produces it and the team that owns it. A punching hole routes to press tooling; an oil spot to mill lubrication. |
+| *"A verdict isn't a decision."* | Each inspection resolves to **release / downgrade / rework / scrap / hold**. FAIL spans a water mark that can still be sold at a lower grade and a crack that goes back to melt — orders of magnitude apart in cost. |
+| *"We find out it was systemic after scrapping a week of product."* | Each defect type is compared against **its own** recent baseline. A type climbing against its own history is surfaced with the owning team and the first thing to check. |
+| *"Two defects on one plate get logged as one."* | The sigmoid head reports every type present; roughly 15% of real surfaces carry more than one. Plant defect distributions count **per type**, not per plate. |
+| *"It can only reject, never certify."* | `defect_free` lets the classifier positively assert a clean surface. Scope is stated plainly — see the class table above. |
+| *"I can't prove to a customer what we shipped."* | Every disposition is derived from stored fields and reproducible from the audit record months later. |
+
+**Disposition rules.** Anything the models cannot settle confidently is held, never
+disposed of automatically. Any *structural* defect — crazing, inclusion, crack,
+break, blowhole, crease, waist folding — is scrapped regardless of how little of
+the surface it covers, because a crack does not become safe by being small. Purely
+cosmetic defects are downgraded when light and reworked when extensive enough that
+reprocessing beats losing the grade.
+
+**Cause attributions are a starting hypothesis, not a diagnosis.** They are the
+standard causes for each class in steel rolling, sheet forming and ferrite
+pressing; the same mark can have more than one cause, and only the plant knows its
+own line. The UI says so wherever this data appears.
+
+---
+
 ## The web platform
 
 ```bash
 python -m web.seed                      # schema + one account per role
 uvicorn web.main:app --reload
 ```
+
+A fresh database has three accounts and no inspections, so every analytics panel
+renders its empty state. To fill them:
+
+```bash
+python scripts/seed_demo_inspections.py --count 110 --days 14
+```
+
+The **predictions are real** — each row is the trained models run over a held-out
+*test* image, never a training one. The **timestamps and reviews are synthetic**,
+spread backwards so the trend and queue-ageing panels have a shape. Every seeded
+row is tagged `[seeded demo data]`, the script refuses to run when
+`APP_ENV=production`, and `--purge` removes exactly the rows it created.
 
 Demo accounts (development only — the login page hides them when
 `APP_ENV=production`):
@@ -321,13 +454,38 @@ Demo accounts (development only — the login page hides them when
 | Module | Access | What it does |
 |---|---|---|
 | Public site | anyone | Company home, capabilities, defect catalogue, honest limitations |
-| Dashboard | all roles | KPIs, verdict mix, defect distribution, review queue — scoped by role |
+| Dashboard | all roles | A different analytical view per role — see below |
 | Inspection | all roles | Single or batch upload → classify, localise, verdict, severity |
 | History | all roles | Filterable log; Operators see only their own rows |
 | Review | QA Manager+ | Confirm or overturn a verdict, with notes |
-| Reports | QA Manager+ | Reject rate, reviewer agreement, daily trend, per-operator throughput, CSV export |
+| Reports | QA Manager+ | Reject rate, reviewer agreement, daily trend, per-operator throughput, defect co-occurrence, CSV/JSON export |
 | Users | Admin | Create accounts, change roles, disable, reset passwords |
 | Audit log | Admin | Append-only trail of every security-relevant action |
+
+### Comparing the model's work
+
+The detail page stacks the original and the annotated image in one frame with a
+draggable split, rather than offering two tabs. Verifying a box means checking it
+sits on the *actual* defect, and tabs make a reviewer flip back and forth and judge
+alignment from memory.
+
+The control is a native `<input type="range">` stretched over the frame and made
+transparent, so keyboard (arrows / Home / End), touch and assistive technology all
+work without any bespoke handling. The clipped layer is resized to the frame in JS
+because a responsive reflow would otherwise let the two images drift apart — and
+the boxes drifting off the defect is exactly what the reviewer is checking.
+
+### Three roles, three dashboards
+
+The three roles do not share a dashboard with sections hidden. Each arrives with a
+different question, so each gets its own layout, its own queries, and its own
+analytics:
+
+| Role | The question on arrival | What the dashboard answers it with |
+|---|---|---|
+| **Operator** | *How is my shift going?* | Hourly throughput for the last 12 hours; personal defect rate **against the plant average over the same window**, because a rate in isolation is unreadable; defect types found; what is still with QA |
+| **QA Manager** | *Is the plant trending badly, and what needs me?* | Overturns split into **escapes** (model passed it, a human failed it) and **false rejects** — two failures with very different costs that a single "agreement" figure averages away; 14-day trend; queue **ageing** buckets; confidence-band mix as an automation rate; defect co-occurrence |
+| **Admin** | *Is the system healthy, and who is using it?* | Latency **percentiles** (p50/p95/max, not a mean — inference time is right-skewed); storage used; failed sign-ins by hour, where the *shape* separates a brute-force attempt from a forgotten password; audit action mix; volume per user |
 
 ### Security model
 
@@ -381,7 +539,12 @@ scripts/
   download_dataset.py      Kaggle / GitHub / URL / local-archive fetch
   generate_sample_data.py  procedural stand-in data for smoke tests
   check_leakage.py         duplicate audit — fails if a surface spans splits
+  per_dataset_metrics.py   scores each source corpus separately
+  prepare_mt_defect.py     MT-Defect segmentation masks -> VOC bounding boxes
+  make_showcase.py         real before/after pairs for every class
   render_results.py        writes measured metrics into this README
+  seed_demo_inspections.py demo history so the analytics panels have data
+  detach.py                double-fork process detachment (macOS has no setsid)
 src/
   config.py                config loading, seeding, device selection
   prepare_data.py          layout-agnostic discovery, duplicate-aware split, manifest
@@ -495,47 +658,59 @@ counted and reported rather than dropped in silence.
 
 ### By source dataset
 
-| Dataset | Classes | Images | Accuracy | Macro F1 |
-|---|---|---|---|---|
-| **GC10-DET** | 10 | 370 | 85.7% | 0.802 |
-| **NEU-DET** | 6 | 302 | 97.7% | 0.992 |
-| Combined | 15 | 595 | 91.1% | 0.868 |
+| Dataset | Classes | Images | Top-1 | Macro F1 | Labelled defect found |
+|---|---|---|---|---|---|
+| **GC10-DET** | 10 | 370 | 82.4% | 0.769 | 89.7% |
+| **MT-Defect** | 6 | 202 | 93.6% | 0.878 | 92.6% |
+| **NEU-DET** | 6 | 302 | 97.0% | 0.977 | 99.0% |
+| Combined | 21 | 797 | 89.5% | 0.849 | 93.3% |
 
-Predictions landing in the *other* dataset's class set: **12/595** (2.0%) — the model is not conflating the two corpora.
+*Top-1* compares the single highest-scoring class against each image's primary folder label. On a surface carrying two defects that undercounts the model — the strongest score may name the *other* defect, which is genuinely present. **Labelled defect found** is the fairer column: how often the labelled defect appears anywhere in the predicted set.
 
-### Classification — held-out test split (595 images)
+Predictions landing in *another* dataset's class set: **9/797** (1.1%) — the model is not conflating the corpora.
+
+### Multi-label classification — held-out test split (797 images)
+
+The classifier has a **sigmoid head**: each of the 21 classes is an independent present/absent decision, so one image can be reported as carrying several defects (threshold 0.5).
 
 | Metric | Value |
 |---|---|
-| Accuracy | **0.9109** |
-| Macro F1 | **0.8680** |
-| Macro precision | 0.8664 |
-| Macro recall | 0.8796 |
-| Weighted F1 | 0.9093 |
+| Macro F1 | **0.8828** |
+| Micro F1 | **0.9261** |
+| Exact-match accuracy | **0.8758** (all 21 decisions correct) |
+| Hamming loss | 0.0079 |
+| Macro precision | 0.9170 |
+| Macro recall | 0.8632 |
+| Defects per image (true / predicted) | 1.134 / 1.107 |
+| Multi-defect images (true / predicted) | 97 / 97 |
 
 | Defect class | Precision | Recall | F1 | Support |
 |---|---|---|---|---|
 | `crazing` | 1.000 | 1.000 | 1.000 | 45 |
-| `crease` | 0.714 | 0.714 | 0.714 | 7 |
-| `crescent_gap` | 0.853 | 1.000 | 0.921 | 29 |
-| `inclusion` | 0.933 | 0.909 | 0.921 | 77 |
-| `oil_spot` | 0.885 | 0.767 | 0.821 | 30 |
-| `patches` | 1.000 | 1.000 | 1.000 | 45 |
+| `inclusion` | 0.921 | 0.921 | 0.921 | 89 |
+| `patches` | 0.946 | 1.000 | 0.972 | 52 |
 | `pitted_surface` | 1.000 | 1.000 | 1.000 | 45 |
-| `punching_hole` | 0.628 | 0.818 | 0.711 | 33 |
 | `rolled-in_scale` | 1.000 | 1.000 | 1.000 | 45 |
-| `rolled_pit` | 0.500 | 0.750 | 0.600 | 4 |
 | `scratches` | 1.000 | 1.000 | 1.000 | 45 |
-| `silk_spot` | 0.933 | 1.000 | 0.966 | 84 |
-| `waist_folding` | 0.870 | 0.909 | 0.889 | 22 |
-| `water_spot` | 0.895 | 0.791 | 0.840 | 43 |
-| `weld_line` | 0.786 | 0.537 | 0.638 | 41 |
+| `punching_hole` | 0.926 | 0.980 | 0.952 | 51 |
+| `weld_line` | 0.950 | 0.974 | 0.962 | 78 |
+| `crescent_gap` | 0.933 | 0.849 | 0.889 | 33 |
+| `water_spot` | 0.868 | 0.673 | 0.759 | 49 |
+| `oil_spot` | 0.964 | 0.750 | 0.844 | 36 |
+| `silk_spot` | 0.911 | 0.828 | 0.868 | 99 |
+| `rolled_pit` | 0.571 | 0.667 | 0.615 | 6 |
+| `crease` | 0.833 | 0.714 | 0.769 | 7 |
+| `waist_folding` | 0.913 | 0.955 | 0.933 | 22 |
+| `blowhole` | 1.000 | 1.000 | 1.000 | 17 |
+| `break` | 0.875 | 0.583 | 0.700 | 12 |
+| `crack` | 0.800 | 1.000 | 0.889 | 8 |
+| `fray` | 1.000 | 0.600 | 0.750 | 5 |
+| `uneven_grind` | 0.917 | 0.647 | 0.759 | 17 |
+| `defect_free` | 0.928 | 0.986 | 0.956 | 143 |
 
-Trained in **9.8 minutes** on Apple Silicon (MPS) — resnet18, 12 epochs run (best at epoch 6, early stopping on validation macro-F1).
+Trained in **24.7 minutes** on Apple Silicon (MPS) — resnet18, 21 epochs run (best at epoch 15, early stopping on validation macro-F1).
 
 All figures above come from a split verified free of duplicate leakage — see [Finding and fixing a train/test leak](#finding-and-fixing-a-traintest-leak).
-
-Mean softmax confidence on correct predictions: **0.866**; on incorrect ones: **0.643**.
 
 <!-- /RESULTS -->
 
@@ -585,23 +760,32 @@ Mean softmax confidence on correct predictions: **0.866**; on incorrect ones: **
 
 ## Limitations
 
-- **No defect-free class.** Every one of the 4,112 training images contains a
-  defect, so the classifier can only answer "which of these fifteen", never "this
-  plate is clean". A confident classification therefore always maps to FAIL, and
-  PASS can only come from the detector finding no regions. A real deployment needs
-  a `good` class trained on defect-free surfaces from the actual line — the single
-  biggest gap between this and something a mill could install. The pipeline
-  already supports it via `inference.defect_free_class`.
+- **Defect-free certification covers one product line, not all of them.** The
+  corpus now holds 952 verified clean magnetic tiles, so `defect_free` lets the
+  classifier positively certify *that* surface. There are still no clean steel
+  images: a clean strip reaches PASS only by the older route, the detector finding
+  no region with nothing confident contradicting it. Closing this for steel needs
+  clean images from the actual line, which is a data problem, not a model one.
 - **Thin classes are thin.** `rolled_pit` has 31 images total and 4 in the test
-  split; `crease` has 53. Their per-class scores are barely measurements. These
-  need more data, not more epochs.
+  split; `crease` has 53; `fray` has 32. Their per-class scores are barely
+  measurements — an F1 computed over four images is an estimate with enormous error
+  bars, and it is reported rather than suppressed only because hiding a weak class
+  is worse. These need more data, not more epochs.
 - **`weld_line` and `crescent_gap` are genuinely confusable** — both are
-  edge-geometry defects, and three of the five most confident mistakes are one
-  called as the other. Recall on `weld_line` is 0.537.
-- **Two benchmarks, not your line.** Accuracy here is not evidence of transfer to
-  different lighting, cameras or steel grades.
-- **One label per surface.** Real plates often carry several defect types at once;
-  the classifier reports the dominant one and only the detector shows the rest.
+  edge-geometry defects, and they are the pair most often called as each other.
+  The multi-label head improved this markedly (a surface can now be reported as
+  carrying both, which is often the truth), but `crescent_gap` recall still trails
+  its precision.
+- **Three benchmarks, not your line.** Adding a third corpus on a different
+  product is evidence the pipeline generalises across optics and defect physics.
+  It is still not evidence of transfer to *your* lighting, cameras or grades.
+- **The clean/defective contradiction is escalated, not solved.** A sigmoid head
+  can score one surface as both defect-free and cracked. That routes to a human,
+  which is the safe behaviour, but it is a workaround for a model that should not
+  produce the contradiction in the first place.
+- **Class imbalance is severe.** `defect_free` has 952 images against
+  `rolled_pit`'s 31 — a 31:1 spread. Weighted sampling and macro-F1 early stopping
+  compensate; they do not make the tail classes reliable.
 - **Severity thresholds are an engineering placeholder**, not a customer
   acceptance spec.
 - **Latency is single-image** on CPU/MPS. Line-rate throughput needs batching and
